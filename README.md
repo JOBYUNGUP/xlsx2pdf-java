@@ -1,0 +1,371 @@
+# XlsxToPdfConverter — 엑셀(xlsx) → PDF 변환 모듈 (순수 Java)
+
+외부 프로그램 없이 **Java만으로** xlsx를 PDF로 변환합니다.
+Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 인쇄 설정에 따라 쪽으로 나눠 출력하며,
+외부 사용자가 올린 파일도 처리할 수 있도록 **변환 전 보안 검사**와 **자원 제한**을 적용합니다.
+
+| 항목 | 내용 |
+|---|---|
+| 대상 환경 | Java 1.8, Spring 4.2.5, Windows Server 2016 (Linux도 가능) |
+| 사용 라이브러리 | Apache POI 4.1.2, Apache PDFBox 2.0.37 |
+| 라이선스 | 위 라이브러리는 모두 **Apache License 2.0** (상용 사용·배포 가능, 소스 공개 의무 없음) |
+| 외부 프로그램 | 없음 (LibreOffice, Office 불필요) |
+
+---
+
+## 1. 구성
+
+패키지는 `com.example.export`입니다. 프로젝트에 맞게 바꿔서 사용하세요.
+
+| 파일 | 공개 | 역할 |
+|---|---|---|
+| `XlsxToPdfConverter` | ○ | 변환 진입점 (스레드 안전, Spring 싱글톤 빈) |
+| `ConversionOptions` | ○ | 설정 (글꼴 폴더, 제한값 등) |
+| `ConversionReport` | ○ | 결과 (쪽 수, 제거한 외부 링크, 경고) |
+| `XlsxSanitizer` | ○ | 업로드 파일 보안 검사·정리 |
+| `XlsxSecurityException` | ○ | 보안 검사 불통과 예외 (`IOException` 하위) |
+| `ConversionLimitException` | ○ | 쪽·셀·시간 제한 초과 예외 (`XlsxSecurityException` 하위) |
+| `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
+| `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
+| `CellValues`, `TextLayout`, `TextStyle` | | 값 표시 형식, 줄바꿈, 글자 서식 |
+| `Drawings`, `Shapes`, `ChartPainter`, `VectorImages`, `Dml` | | 그림, 도형, 차트, EMF/WMF |
+| `HeaderFooter` | | 머리글/바닥글 |
+| `FontRegistry`, `DocFonts`, `Colors`, `Canvas`, `Context`, `CellLook` | | 글꼴, 색, PDF 그리기 |
+
+### 처리 흐름
+
+```
+업로드 스트림
+  │ ① 크기 제한을 두고 임시 폴더에 저장
+  ▼
+XlsxSanitizer ─ ② ZIP 구조·형식·매크로·외부 연결·XXE·위험 함수 검사 → 문제 있으면 거부
+  │            ③ 외부 주소 링크는 무력화 → 정리된 파일 생성
+  ▼
+Apache POI ─ ④ 읽기 전용으로 열기
+  ▼
+쪽 나누기 ─ ⑤ 인쇄 영역, 배율/자동 맞춤, 인쇄 제목, 수동 나누기, 쪽 순서, 가운데 맞춤
+  ▼
+그리기 (PDFBox) ─ ⑥ 채우기 → 눈금선 → 테두리 → 글자 → 그림·도형·차트 → 머리글/바닥글
+  │               (쪽 수, 셀 수, 그림 크기, 처리 시간 제한 확인)
+  ▼
+PDF 출력 → 임시 파일 삭제
+```
+
+---
+
+## 2. 의존성
+
+```xml
+<dependency>
+    <groupId>org.apache.poi</groupId>
+    <artifactId>poi-ooxml</artifactId>
+    <version>4.1.2</version>
+</dependency>
+<!-- 선택: EMF/WMF 그림 표시. 없으면 해당 그림만 생략되고 경고에 기록됨 -->
+<dependency>
+    <groupId>org.apache.poi</groupId>
+    <artifactId>poi-scratchpad</artifactId>
+    <version>4.1.2</version>
+</dependency>
+<dependency>
+    <groupId>org.apache.pdfbox</groupId>
+    <artifactId>pdfbox</artifactId>
+    <version>2.0.37</version>
+</dependency>
+```
+
+- 이 모듈은 POI의 기본 스키마 jar(`poi-ooxml-schemas`, 경량판)에 들어 있는 클래스만 사용하도록 작성했습니다.
+  전체 스키마(`ooxml-schemas`)를 추가할 필요가 없습니다.
+- PDFBox 3.x가 아닌 **2.0.x**를 사용합니다. 2.0.x 계열의 최신 버전으로 올려도 됩니다.
+
+---
+
+## 3. 설치
+
+### 3.1 Windows Server 2016
+
+추가로 설치할 프로그램은 없습니다. 글꼴은 기본으로 `%WINDIR%\Fonts`에서 읽습니다.
+엑셀 양식에 쓴 글꼴(맑은 고딕, 굴림, 바탕, Calibri, Arial 등)이 서버에 설치되어 있어야 Excel과 같은 줄바꿈·쪽 나누기가 나옵니다.
+양식에 나눔고딕 등 별도 글꼴을 썼다면 서버에도 설치하세요.
+
+### 3.2 Linux 서버 (참고)
+
+Windows 글꼴을 복사해 쓰면 라이선스 위반이 될 수 있으므로 오픈 글꼴을 설치하세요.
+
+```bash
+apt-get install fonts-nanum fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation
+```
+
+- `Carlito`, `Caladea`, `Liberation`은 각각 Calibri, Cambria, Arial/Times New Roman과 **글자 폭이 같은** 글꼴이라 자동으로 대신 사용합니다.
+- 맑은 고딕과 폭이 같은 오픈 글꼴은 없습니다. `defaultFontFamily`를 `나눔고딕`으로 지정하면 되지만 줄바꿈 위치가 조금 달라질 수 있습니다.
+
+### 3.3 JVM 메모리
+
+POI는 시트 XML 전체를 메모리에 올립니다. 동시 변환 2건 기준으로 **힙 1GB 이상**을 권장합니다.
+2만 행(8열) 시트 변환 시 약 280MB를 사용했습니다.
+
+---
+
+## 4. Spring 설정
+
+```xml
+<bean id="xlsxConversionOptions" class="com.example.export.ConversionOptions">
+    <property name="fontDirectories">
+        <list><value>C:/Windows/Fonts</value></list>
+    </property>
+    <property name="defaultFontFamily" value="맑은 고딕"/>   <!-- XML 파일 인코딩은 UTF-8 -->
+    <property name="maxConcurrent" value="2"/>               <!-- 동시 변환 수 -->
+    <property name="timeoutSeconds" value="120"/>            <!-- 1건 제한 시간 -->
+    <property name="maxPages" value="500"/>                  <!-- 최대 쪽 수 -->
+</bean>
+
+<bean id="xlsxToPdfConverter" class="com.example.export.XlsxToPdfConverter">
+    <constructor-arg ref="xlsxConversionOptions"/>
+</bean>
+```
+
+기본값을 그대로 쓸 때는 `<bean id="xlsxToPdfConverter" class="com.example.export.XlsxToPdfConverter"/>`만으로 충분합니다.
+변환기를 만들 때 글꼴 폴더를 한 번 검색하며, 기본 글꼴을 찾지 못하면 `IllegalStateException`이 발생해 애플리케이션 시작 시점에 알 수 있습니다.
+
+### 4.1 설정 항목
+
+| 속성 | 기본값 | 설명 |
+|---|---|---|
+| `fontDirectories` | `%WINDIR%\Fonts` | 글꼴을 찾을 폴더 (하위 폴더 포함) |
+| `defaultFontFamily` | `맑은 고딕` | 서버에 없는 글꼴 대신 쓸 글꼴. 없으면 나눔고딕·굴림 등을 차례로 찾음 |
+| `fallbackFontFamilies` | 맑은 고딕, 굴림, 돋움, 바탕, Arial, Segoe UI Symbol 등 | 글자(한자, 기호 등)가 없을 때 차례로 찾는 글꼴 |
+| `fontSubstitutes` | Calibri→Carlito 등 | 서버에 없는 글꼴을 폭이 같은 글꼴로 바꿈 |
+| `locale` | `ko_KR` | 날짜·숫자 표시 기준 (기본 날짜 형식 `yyyy-mm-dd`, 요일 `aaa` 등) |
+| `renderCharts` / `renderShapes` / `renderVectorImages` | `true` | 차트, 도형, EMF/WMF 그림 표시 여부 |
+| `continuousPageNumbers` | `true` | 여러 시트의 쪽 번호를 이어서 매김 (`&P`, `&N`) |
+| `hyperlinks` | `true` | http/https/mailto 하이퍼링크를 PDF 링크로 넣음 |
+| `documentTitle` | 없음 | PDF 제목, 머리글/바닥글의 `&F` |
+| `maxConcurrent` | `2` | 동시 변환 수 (넘는 요청은 대기) |
+| `timeoutSeconds` | `120` | 1건 제한 시간 |
+| `maxPages` | `500` | 최대 쪽 수 |
+| `maxCells` | `2,000,000` | 출력할 셀 수 상한 (모든 쪽 합계) |
+| `maxImages` / `maxImagePixels` | `500` / `40,000,000` | 그림 수, 그림 1개 화소 수 상한 |
+| `vectorImageTimeoutMillis` | `10000` | EMF/WMF 그림 1개 처리 제한 시간 |
+| `sanitizer` | 기본 검사기 | 업로드 크기 제한 등을 바꿀 때 지정 (5.1 참고) |
+
+---
+
+## 5. 사용 방법
+
+### 5.1 API
+
+| 메서드 | 설명 |
+|---|---|
+| `ConversionReport convert(InputStream xlsx, OutputStream pdf)` | 스트림 변환. 스트림은 호출한 쪽에서 닫음 |
+| `ConversionReport convert(File xlsx, File pdf)` | 파일 변환. 실패하면 대상 파일을 만들지 않음 |
+
+| 예외 | 의미 | 처리 |
+|---|---|---|
+| `ConversionLimitException` | 쪽·셀·시간 제한 초과 | 메시지를 사용자에게 보여 줘도 됨 (HTTP 400/413) |
+| `XlsxSecurityException` | 보안 검사 불통과, 손상된 파일 | 메시지를 사용자에게 보여 줘도 됨 (HTTP 400) |
+| `IOException` | 그 밖의 오류 | 서버 로그에 기록, 사용자에게는 일반 오류 안내 (HTTP 500) |
+
+업로드 크기 제한을 바꾸려면 검사기를 직접 만들어 설정합니다.
+
+```xml
+<bean id="xlsxSanitizer" class="com.example.export.XlsxSanitizer">
+    <constructor-arg value="20971520"/>   <!-- 업로드 파일 최대 20MB -->
+    <constructor-arg value="3000"/>       <!-- ZIP 내부 항목 최대 수 -->
+    <constructor-arg value="52428800"/>   <!-- 항목 1개 압축 해제 최대 50MB -->
+    <constructor-arg value="157286400"/>  <!-- 전체 압축 해제 최대 150MB -->
+</bean>
+<!-- xlsxConversionOptions 안에 <property name="sanitizer" ref="xlsxSanitizer"/> 추가 -->
+```
+
+### 5.2 업로드 → PDF 다운로드 컨트롤러 예
+
+```java
+@Controller
+public class ExcelPdfController {
+
+    private static final Logger log = LoggerFactory.getLogger(ExcelPdfController.class);
+
+    @Autowired
+    private XlsxToPdfConverter converter;
+
+    @RequestMapping(value = "/excel/pdf", method = RequestMethod.POST)
+    public void toPdf(@RequestParam("file") MultipartFile file, HttpServletResponse response) throws IOException {
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        try (InputStream in = file.getInputStream()) {
+            ConversionReport report = converter.convert(in, pdf);
+            if (!report.getRemovedItems().isEmpty() || !report.getWarnings().isEmpty()) {
+                log.info("엑셀 변환: name={}, {}", file.getOriginalFilename(), report);
+            }
+        } catch (XlsxSecurityException e) {      // ConversionLimitException 포함
+            log.warn("엑셀 변환 거부: name={}, reason={}", file.getOriginalFilename(), e.getMessage());
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+            return;
+        } catch (IOException e) {
+            log.error("엑셀 변환 실패: name={}", file.getOriginalFilename(), e);
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "PDF 변환 중 오류가 발생했습니다.");
+            return;
+        }
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=\"converted.pdf\"");
+        response.setContentLength(pdf.size());
+        pdf.writeTo(response.getOutputStream());
+    }
+}
+```
+
+- PDF를 메모리에 먼저 만든 뒤 응답하므로 실패 시 깨진 파일이 내려가지 않습니다.
+- 사용자 파일명을 다운로드 이름에 쓰려면 헤더 주입을 막기 위해 RFC 5987 방식으로 인코딩하세요.
+- `multipartResolver`의 `maxUploadSize`도 검사기의 최대 크기와 맞춥니다.
+
+---
+
+## 6. 지원 범위
+
+### 6.1 인쇄 설정
+
+| 기능 | 지원 |
+|---|---|
+| 인쇄 영역 (여러 영역 포함), 인쇄 영역이 없으면 사용 범위 | ○ |
+| 용지 크기(A3/A4/A5/B4/B5/Letter/Legal 등), 방향, 여백 | ○ |
+| 배율(%), 자동 맞춤(가로 N쪽 × 세로 N쪽, Excel처럼 정수 %로 계산) | ○ |
+| 인쇄 제목(반복 행·열), 수동 쪽 나누기, 쪽 순서(행 우선/열 우선) | ○ |
+| 페이지 가운데 맞춤(가로/세로), 눈금선 인쇄, 행·열 머리글 인쇄 | ○ |
+| 머리글/바닥글: 왼쪽·가운데·오른쪽, `&P &N &D &T &F &A`, 글꼴·크기·굵게·기울임·밑줄·색, 첫 쪽/짝수 쪽 다르게 | ○ |
+| 머리글/바닥글 그림(`&G`) | × |
+| 숨긴 시트·행·열 제외 | ○ |
+
+### 6.2 셀
+
+| 기능 | 지원 |
+|---|---|
+| 열 너비·행 높이 (Excel 픽셀 계산식), 높이가 저장되지 않은 행의 자동 맞춤 | ○ |
+| 글꼴(이름·크기·굵게·기울임·밑줄·이중 밑줄·취소선·위/아래 첨자·색), 셀 안 서식 있는 텍스트 | ○ |
+| 채우기: 단색, 무늬(줄무늬·격자·점), 그라데이션 | ○ (그라데이션은 2색 선형) |
+| 테두리: 13가지 선 종류, 대각선, 병합 셀 테두리, 인접 셀 테두리 우선순위 | ○ |
+| 맞춤: 일반/왼쪽/가운데/오른쪽/채우기/양쪽/선택 영역 가운데, 들여쓰기, 위·가운데·아래 | ○ |
+| 텍스트 줄바꿈(단어·한글 글자 단위), 축소 맞춤, 회전(±90°), 세로 쓰기 | ○ |
+| 넘치는 텍스트가 옆 빈 셀로 이어짐, 칸보다 넓은 숫자는 `###` 또는 자릿수 축소 | ○ |
+| 표시 형식: 숫자·통화·회계·백분율·분수·지수·날짜·시간, `[빨강]` 등 색, 조건 구역, 한국어 요일(`aaa`) | ○ |
+| 수식: Excel이 저장한 계산값 사용. 계산값이 없는 파일(프로그램으로 생성)은 POI로 계산 | ○ |
+| 셀 병합 | ○ |
+
+### 6.3 조건부 서식과 표
+
+| 기능 | 지원 |
+|---|---|
+| 셀 값/수식/상위·하위/평균 등 규칙의 글꼴·채우기·테두리·표시 형식 | ○ (POI 평가기 사용, POI가 지원하는 규칙) |
+| 색조(2·3색), 데이터 막대(그라데이션·단색·테두리·음수 축, Excel 2010 확장 포함) | ○ |
+| 아이콘 집합 20종(화살표, 신호등, 깃발, 기호, 별, 삼각형, 등급, 사분면, 상자), 사용자 지정 아이콘, 아이콘만 표시 | ○ |
+| Excel 표(목록) 스타일: 기본 제공 스타일 전체, 머리글·요약 행·줄무늬·첫/마지막 열 | ○ |
+
+### 6.4 그림·도형·차트
+
+| 기능 | 지원 |
+|---|---|
+| 그림 PNG·JPEG·GIF·BMP (자르기, 회전 포함) | ○ |
+| 그림 EMF·WMF (`poi-scratchpad` 필요, 래스터로 변환) | ○ |
+| 도형: 사각형, 둥근 사각형, 타원, 삼각형, 마름모, 평행사변형, 육각형, 화살표 4방향, 선·화살표 연결선, 텍스트 상자, 그룹 | ○ |
+| 그 밖의 도형 | 사각형으로 대체 (경고 기록) |
+| 차트: 세로/가로 막대(묶은·누적·100% 누적), 꺾은선(곡선 포함), 영역, 원형, 도넛, 분산형, 3차원 차트는 2차원으로 | ○ |
+| 차트: 제목, 범례, 축 제목, 눈금선, 데이터 레이블(값·백분율·항목), 요소별 색 | ○ |
+| 차트: 방사형, 거품형, 주식형, 표면형, 콤보 차트의 보조 축, 추세선 | × (경고 기록) |
+| 차트 시트 | ○ (쪽 전체에 차트) |
+| 시트 여러 쪽에 걸친 그림·차트 | ○ (쪽마다 잘라서 출력) |
+
+---
+
+## 7. 보안
+
+### 7.1 변환 전 검사 (`XlsxSanitizer`)
+
+**거부하는 파일** (`XlsxSecurityException`)
+
+| 구분 | 검사 내용 | 막는 공격 |
+|---|---|---|
+| 형식 | ZIP 서명, `[Content_Types].xml`의 통합 문서 형식이 xlsx인지 | 확장자만 바꾼 파일 |
+| 형식 | xlsm, xlsb, xltx/xltm | 매크로 |
+| 크기 | 업로드 크기, 항목 수, **실제** 압축 해제 크기 (ZIP 헤더 값을 믿지 않음) | zip bomb, 메모리 고갈 |
+| 경로 | `..`, 절대 경로, 역슬래시, `:`, 제어 문자, **중복 항목명** | Zip Slip, POI 4.1.2의 중복 항목 취약점(CVE-2025-31672) |
+| 내용 | 매크로(vbaProject), ActiveX, OLE 개체, 외부 통합 문서 연결(DDE 포함), 데이터 연결, 쿼리 표, 매크로 시트 | 매크로·OLE·DDE |
+| XML | DOCTYPE/ENTITY 선언 | XXE |
+| 수식 | `WEBSERVICE`, `RTD`, `CALL`, `REGISTER.ID`, `IMAGE`, `DDE`, `EXEC`, 다른 통합 문서 참조 `[1]Sheet1!A1` | 외부 접근 |
+| 미디어 | 이미지가 아닌 파일, 외부 주소를 참조하는 SVG·VML | 외부 접근 |
+
+**무력화하고 변환** (`ConversionReport.getRemovedItems()`에 기록): 외부 주소를 가리키는 연결 그림 등 외부 관계,
+http/https/mailto 이외의 하이퍼링크(`file://`, `\\서버\공유`, `C:\...`). 대상 주소를 `about:blank`로 바꿉니다.
+
+### 7.2 변환 중 보호
+
+| 항목 | 내용 |
+|---|---|
+| 외부 접근 없음 | 외부 프로그램을 실행하지 않고, 네트워크·파일 시스템에 접근하지 않음 (글꼴은 설정한 폴더에서만 읽고 문서에 포함된 글꼴은 사용하지 않음) |
+| 수식 계산 | 저장된 계산값을 우선 사용. 계산은 값이 없는 셀에만 하며, 계산 오류·무한 재귀는 셀 단위로 무시 |
+| 그림 | 디코딩 전에 헤더로 크기를 확인해 압축 폭탄 차단, 그림 수 제한, EMF/WMF는 별도 스레드에서 시간 제한 |
+| 자원 제한 | 쪽 수, 셀 수, 처리 시간, 동시 변환 수 |
+| XML | 차트 XML 등은 외부 개체·DOCTYPE을 금지한 파서로 읽음 |
+| 출력 PDF | 자바스크립트·첨부 파일 없음. 링크는 http/https/mailto만 |
+
+### 7.3 운영 시 함께 할 일
+
+- POI 4.1.2는 2020년 버전입니다. 위 검사로 알려진 취약점(CVE-2025-31672 등)을 막지만, 가능하면 상위 버전 업그레이드도 검토하세요.
+- PDFBox는 2.0.x 최신 버전을 유지하세요.
+- Tomcat은 최소 권한 계정으로 실행하세요.
+
+---
+
+## 8. 검증 결과
+
+Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대상으로 컴파일해 확인했습니다.
+
+| 시험 | 결과 |
+|---|---|
+| 서식 종합 샘플 (서식·테두리 13종·병합·회전·세로 쓰기·축소·채우기·들여쓰기·서식 있는 텍스트·표시 형식·오류 값·하이퍼링크) | 정상 |
+| 조건부 서식 (색조·데이터 막대·아이콘 2종·수식·셀 값·상위 5) | 정상 |
+| 표 스타일(TableStyleMedium9: 머리글·줄무늬·첫 열) | 정상 |
+| 그림(PNG·JPEG·EMF), 도형 5종·연결선, 차트(막대·꺾은선·원형), 차트 시트 | 정상 |
+| 인쇄 설정 (A4 가로/세로, 가로 1쪽 맞춤, 인쇄 제목, 수동 쪽 나누기, 가운데 맞춤, 머리글/바닥글, 눈금선) | 정상 |
+| 계산값이 없는 수식(프로그램 생성 파일), 다른 프로그램이 저장한 파일 | 정상 |
+| 2만 행 × 8열 | 445쪽, 약 5초, 힙 약 280MB |
+| 보안 샘플 16종 (외부 그림, 위험 하이퍼링크, WEBSERVICE, 매크로, xlsm, 외부 연결, 외부 참조 수식 3종, XXE, 경로 조작, m3u8, 400MB zip bomb, ZIP 아닌 파일, 외부 SVG) | 모두 거부 또는 무력화 |
+
+구현은 했지만 샘플로 확인하지 못한 기능: 도형 그룹, 그림 회전·자르기, Excel 2010 데이터 막대의 음수 축, x14 전용 아이콘 집합(별·삼각형·상자), WMF.
+
+**한계**: 시험 환경에 Microsoft Excel과 맑은 고딕이 없어 나눔고딕·Carlito로 대신 확인했고, Excel의 실제 인쇄 결과와
+쪽마다 직접 비교하지는 못했습니다. **운영 전에 실제 업무 양식 몇 개를 Excel "PDF로 저장" 결과와 나란히 비교해 보세요.**
+
+---
+
+## 9. 유의사항
+
+### 9.1 Excel과 차이가 날 수 있는 부분
+
+- **글꼴**: 서버에 없는 글꼴은 다른 글꼴로 바뀌어 줄바꿈·쪽 나누기 위치가 달라집니다. 양식에 쓴 글꼴을 서버에 설치하세요.
+- **행 높이**: Excel에서 저장한 파일은 저장된 높이를 그대로 씁니다. 높이가 저장되지 않은 행(프로그램 생성 파일)은 내용에 맞춰 계산하며 Excel과 1~2px 다를 수 있습니다.
+- **차트**: 주요 차트 종류와 요소만 그립니다. 글자 크기·여백·눈금 간격 등 세부 배치는 Excel과 다를 수 있습니다.
+- **도형**: 6.4의 도형 외에는 사각형으로 대체되며, 그림자·3차원 효과·도형 안 그라데이션은 단색으로 표시됩니다.
+- **조건부 서식**: 수식 기준값(`=$A$1` 같은 셀 참조는 지원)이 복잡한 수식이면 최소/최대값으로 대체합니다.
+- **수식 계산**: Excel이 저장한 값을 쓰므로 Excel 인쇄와 같습니다. 단 계산값 없는 파일에서 POI가 지원하지 않는 함수는 빈 값으로 표시되고 경고에 기록됩니다.
+- **지원하지 않음**: 머리글/바닥글 그림, 메모 인쇄, 스파크라인, 피벗 차트 단추, 양식 컨트롤, 워드아트, 오른쪽→왼쪽 시트.
+
+표시하지 못한 요소는 `ConversionReport.getWarnings()`에 기록되므로 로그로 남겨 두면 원인을 찾기 쉽습니다.
+
+### 9.2 운영
+
+- **제한 시간**은 행·쪽 단위로 확인하므로, 파일을 여는 단계(POI 읽기)는 중간에 멈추지 않습니다. 업로드 크기 제한과 함께 사용하세요.
+- EMF/WMF 처리 시간이 초과되면 해당 작업 스레드는 데몬 스레드로 남아 끝날 때까지 실행될 수 있습니다. 문제가 되면 `renderVectorImages`를 끄세요.
+- **임시 파일**은 `java.io.tmpdir\xlsx2pdf\job*`에 만들고 변환 후 삭제합니다. 서버가 비정상 종료되면 남을 수 있으니 하루 지난 폴더를 지우는 정리 작업을 두세요.
+- 변환기는 생성 시 글꼴 폴더를 검색합니다(수 초). 요청마다 만들지 말고 **싱글톤 빈 하나**를 쓰세요.
+
+---
+
+## 10. 문제 해결
+
+| 증상 | 원인과 조치 |
+|---|---|
+| 시작 시 `기본 글꼴(...)을 찾을 수 없습니다` | `fontDirectories` 경로 확인. Windows는 `C:/Windows/Fonts` |
+| 한글이 다른 글꼴로 나옴 / 경고 `서버에 없는 글꼴을 기본 글꼴로 대체` | 양식에 쓴 글꼴을 서버에 설치 |
+| `####`가 표시됨 | 열 너비보다 숫자가 넓음 (Excel과 동일). 서버 글꼴이 Excel과 다르면 더 자주 나타남 |
+| 쪽 수가 Excel과 다름 | 글꼴 차이, 또는 인쇄 영역/자동 맞춤 설정 확인 |
+| EMF/WMF 그림이 안 나옴 | `poi-scratchpad` 의존성 추가 |
+| `NoClassDefFoundError: org/openxmlformats/...` | POI 관련 jar 버전이 섞임. `poi`, `poi-ooxml`, `poi-ooxml-schemas`, `poi-scratchpad`를 모두 4.1.2로 맞춤 |
+| `OutOfMemoryError` | 힙 늘림, `maxConcurrent` 줄임, 검사기의 압축 해제 크기 제한 줄임 |
