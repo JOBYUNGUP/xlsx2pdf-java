@@ -333,6 +333,29 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 **한계**: 시험 환경에 Microsoft Excel과 맑은 고딕이 없어 나눔고딕·Carlito로 대신 확인했고, Excel의 실제 인쇄 결과와
 쪽마다 직접 비교하지는 못했습니다. **운영 전에 실제 업무 양식 몇 개를 Excel "PDF로 저장" 결과와 나란히 비교해 보세요.**
 
+### 8.1 샘플 변환 실행
+
+개발 PC(Windows, JDK 8, Maven)에서 샘플 xlsx를 PDF로 변환해 결과를 확인할 수 있습니다.
+
+```powershell
+.\run-samples.ps1                 # samples 폴더 사용
+.\run-samples.ps1 D:\my-samples   # 다른 폴더 지정
+```
+
+스크립트 실행이 막혀 있으면 `powershell -ExecutionPolicy Bypass -File .\run-samples.ps1`로 실행합니다.
+
+| 대상 | 기대 결과 |
+|---|---|
+| 자동 생성 기본 서식 샘플 (한글·한자·기호, 병합, 테두리, 채우기, 숫자 형식, 수식, 하이퍼링크) | 변환 성공 |
+| 자동 생성 보안 샘플 7종 (ZIP 아닌 파일, XXE, WEBSERVICE, 외부 참조 수식, 경로 조작, 매크로, file:// 링크) | 거부 또는 무력화 |
+| `samples\*.xlsx` | 변환 성공 |
+| `samples\security\*.xlsx` | 거부(`XlsxSecurityException`) 또는 무력화(제거 항목 기록) |
+
+- 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에 저장됩니다.
+- 파일마다 `[통과]`/`[실패]`와 쪽 수·처리 시간·제거 항목·경고를 출력하고, 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
+- 실행기(`src/test/java/com/example/export/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
+- 변환 결과를 같은 xlsx의 Excel "PDF로 저장" 결과와 나란히 비교하세요. 고객 자료가 담긴 샘플은 커밋하지 마세요.
+
 ---
 
 ## 9. 유의사항
