@@ -1,0 +1,40 @@
+# xlsx2pdf — 엑셀(xlsx) → PDF 변환 모듈
+
+## 프로젝트 개요
+- 외부 사용자가 올린 xlsx를 Excel 인쇄 결과와 최대한 같게 PDF로 변환하는 순수 Java 모듈
+- 대상 서비스: Spring 4.2.5 웹 애플리케이션, 운영 서버 Windows Server 2016
+- 자세한 기능·설정·한계는 README.md 참고
+
+## 반드시 지킬 제약
+- **Java 1.8 문법만 사용** (var, List.of, String.isBlank, Files.readString 등 Java 9+ API 금지)
+- **의존성은 Apache License 2.0만**: poi-ooxml 4.1.2, poi-scratchpad 4.1.2(선택), pdfbox 2.0.x
+  - POI 버전을 올리거나 다른 라이브러리를 추가하지 말 것 (필요하면 먼저 물어볼 것)
+  - LibreOffice 등 외부 프로그램 실행 금지 (운영 환경에서 사용 불가)
+  - PDFBox 3.x로 올리지 말 것 (API가 다름)
+- **POI 스키마는 경량판(poi-ooxml-schemas)만 사용 가능**
+  - `org.openxmlformats.*` CT 클래스는 POI 자체가 쓰는 클래스만 사용
+  - 차트·도형처럼 경량판에 없을 수 있는 부분은 XML 문자열/DOM으로 직접 읽음 (ChartPainter, Shapes, Dml 참고)
+  - XML 접두어는 파일마다 다르므로 `Drawings.xml(...)`로 접두어를 통일한 뒤 해석
+- **보안 우선**
+  - 모든 입력은 XlsxSanitizer를 먼저 통과 (검사를 약하게 만드는 변경은 하지 말 것)
+  - XML 파서는 DOCTYPE/외부 개체 금지 설정 필수
+  - 네트워크·임의 파일 접근 금지, 글꼴은 설정된 폴더에서만 읽음
+  - 쪽 수·셀 수·시간·그림 크기 제한을 우회하는 경로를 만들지 말 것
+- 사용자에게 보여 줄 예외 메시지는 한국어, 내부 정보(경로·스택) 노출 금지
+
+## 코드 규칙
+- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException)
+- 나머지 클래스는 package-private 유지
+- 주석·로그·예외 메시지는 한국어
+- 좌표 단위는 pt, 쪽 좌표는 왼쪽 위 기준 (Canvas가 PDF 좌표로 변환)
+- 처리 순서: 채우기 → 눈금선 → 테두리 → 글자 → 그림/도형/차트 → 머리글/바닥글 (Page.render)
+
+## 빌드·확인
+- 빌드: `mvn -q compile` (JDK 8)
+- 변경 후에는 샘플 xlsx로 변환해 PDF를 직접 확인하고, Excel "PDF로 저장" 결과와 비교
+- 보안 관련 변경 후에는 거부되어야 하는 샘플(매크로, 외부 연결, XXE, zip bomb 등)이 계속 거부되는지 확인
+
+## 알려진 한계 (개선 후보)
+- 차트 세부 배치, 지원하지 않는 차트 종류(방사형·거품형 등), 일부 도형
+- 머리글/바닥글 그림(&G), 메모 인쇄, 스파크라인
+- 샘플로 확인하지 못한 기능: 도형 그룹, 그림 회전·자르기, 음수 데이터 막대, x14 전용 아이콘 집합, WMF
