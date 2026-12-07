@@ -1,0 +1,10 @@
+# Maven 빌드 결과물
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/

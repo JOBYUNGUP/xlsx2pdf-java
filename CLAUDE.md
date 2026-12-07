@@ -31,6 +31,8 @@
 
 ## 빌드·확인
 - 빌드: `mvn -q compile` (JDK 8)
+- 샘플 변환: `.\run-samples.ps1` (자동 생성 샘플 + `samples\`, `samples\security\` → `target\sample-output`, 실패 시 종료 코드 1)
+  - 실행기는 `src/test/java/.../SampleRunner.java` (테스트 라이브러리 없이 main으로 실행, 배포 jar에 미포함)
 - 변경 후에는 샘플 xlsx로 변환해 PDF를 직접 확인하고, Excel "PDF로 저장" 결과와 비교
 - 보안 관련 변경 후에는 거부되어야 하는 샘플(매크로, 외부 연결, XXE, zip bomb 등)이 계속 거부되는지 확인
 
