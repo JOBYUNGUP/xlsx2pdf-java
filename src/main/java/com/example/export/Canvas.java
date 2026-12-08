@@ -24,7 +24,7 @@ import org.apache.pdfbox.util.Matrix;
 /**
  * PDF 그리기 도우미. 좌표는 모두 쪽 왼쪽 위 기준 pt (y는 아래로 증가).
  */
-final class Canvas {
+class Canvas {
 
     final PDPage page;
     final float pageHeight;
@@ -34,6 +34,13 @@ final class Canvas {
         this.page = page;
         this.pageHeight = page.getMediaBox().getHeight();
         this.cs = new PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true);
+    }
+
+    /** PDF가 아닌 출력용 (하위 클래스가 모든 그리기 메서드를 다시 정의) */
+    Canvas(float pageHeight) {
+        this.page = null;
+        this.pageHeight = pageHeight;
+        this.cs = null;
     }
 
     float y(float top) {

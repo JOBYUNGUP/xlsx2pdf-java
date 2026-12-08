@@ -83,8 +83,14 @@ final class ChartPainter {
     // ------------------------------------------------------------------ 그리기
 
     void draw(Canvas g, XSSFChart chart, float x, float top, float w, float h, float scale) throws IOException {
+        draw(g, chart.getPackagePart(), x, top, w, h, scale);
+    }
+
+    /** 차트 부분(chartN.xml)을 그림 (xlsx·pptx 공통) */
+    void draw(Canvas g, org.apache.poi.openxml4j.opc.PackagePart part, float x, float top, float w, float h,
+            float scale) throws IOException {
         Document doc;
-        try (InputStream in = chart.getPackagePart().getInputStream()) {
+        try (InputStream in = part.getInputStream()) {
             doc = parse(in);
         }
         Element space = doc.getDocumentElement();
@@ -92,6 +98,7 @@ final class ChartPainter {
         if (ch == null) {
             return;
         }
+        Element styleTitle = styleTitle(part);
         Colors colors = ctx.colors;
         TextStyle def = new TextStyle();
         def.family = ctx.defaultFont.family;
@@ -164,6 +171,24 @@ final class ChartPainter {
             TextStyle tdef = base.copy();
             tdef.size = base.size * 1.8f;
             tdef.bold = true;
+            if (styleTitle != null) {
+                // Office 2013 이후 차트: 차트 스타일 부분(cs:title)의 글자 서식이 기본값
+                Element d = child(styleTitle, "defRPr");
+                if (d != null && d.hasAttribute("sz")) {
+                    Double sz = dbl(d.getAttribute("sz"));
+                    if (sz != null && sz > 0 && sz < 40000) {
+                        tdef.size = (float) (sz / 100);
+                    }
+                }
+                if (d != null && d.hasAttribute("b")) {
+                    tdef.bold = "1".equals(d.getAttribute("b")) || "true".equals(d.getAttribute("b"));
+                }
+                Element fr = child(styleTitle, "fontRef");
+                Color fc = fr == null ? null : elementColor(fr);
+                if (fc != null && fc != Dml.NONE) {
+                    tdef.color = fc;
+                }
+            }
             TextStyle ts = styleFrom(child(ch, "title"), tdef);
             float size = ts.size * scale;
             float tw = textWidth(title, ts) * scale;
@@ -1100,6 +1125,28 @@ final class ChartPainter {
         return s;
     }
 
+    /** 차트 스타일 부분(style1.xml)의 cs:title. 없거나 읽을 수 없으면 null */
+    private static Element styleTitle(org.apache.poi.openxml4j.opc.PackagePart part) {
+        try {
+            for (org.apache.poi.openxml4j.opc.PackageRelationship r : part.getRelationshipsByType(
+                    "http://schemas.microsoft.com/office/2011/relationships/chartStyle")) {
+                org.apache.poi.openxml4j.opc.PackagePart sp = part.getRelatedPart(r);
+                if (sp == null || sp.getSize() > 2_000_000) {
+                    continue;
+                }
+                try (InputStream in = sp.getInputStream()) {
+                    Element t = child(parse(in).getDocumentElement(), "title");
+                    if (t != null) {
+                        return t;
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException | org.apache.poi.openxml4j.exceptions.InvalidFormatException e) {
+            return null;
+        }
+        return null;
+    }
+
     private static double[] niceScale(double min, double max, Axis ax) {
         if (ax != null && ax.min != null) {
             min = ax.min;
@@ -1118,11 +1165,12 @@ final class ChartPainter {
         if (ax != null && ax.majorUnit != null && ax.majorUnit > 0) {
             step = ax.majorUnit;
         }
-        double lo = ax != null && ax.min != null ? min : Math.floor(min / step) * step;
-        double hi = ax != null && ax.max != null ? max : Math.ceil(max / step) * step;
-        if (hi == max && (ax == null || ax.max == null) && max != 0) {
-            hi += 0; // Excel은 최대값이 눈금과 같으면 그대로 둠
-        }
+        // Excel·PowerPoint 자동 범위: 값 범위의 5%만큼 여유를 둔 뒤 눈금 단위로 올림
+        // (최대값 5, 눈금 1 → 6. PowerPoint 결과로 확인)
+        double lo = ax != null && ax.min != null ? min
+                : Math.floor((min < 0 ? min - range * 0.05 : min) / step) * step;
+        double hi = ax != null && ax.max != null ? max
+                : Math.ceil((max > 0 ? max + range * 0.05 : max) / step - 1e-9) * step;
         if (hi <= lo) {
             hi = lo + step;
         }
@@ -1425,7 +1473,7 @@ final class ChartPainter {
         return l.getLength() == 0 ? null : (Element) l.item(0);
     }
 
-    private static Document parse(InputStream in) throws IOException {
+    static Document parse(InputStream in) throws IOException {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setNamespaceAware(true);

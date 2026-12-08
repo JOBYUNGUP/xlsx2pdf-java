@@ -39,6 +39,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  * <li>자동 생성 샘플: 기본 서식 샘플(변환 성공해야 함)과 보안 샘플(거부 또는 무력화되어야 함)</li>
  * <li>samples/ 폴더의 xlsx: 변환 성공해야 함</li>
  * <li>samples/security/ 폴더의 xlsx: 거부(XlsxSecurityException) 또는 무력화(제거 항목 기록)되어야 함</li>
+ * <li>PowerPoint: 자동 생성 pptx·보안 샘플과 samples/ 폴더의 pptx (PptxCheck)</li>
  * </ul>
  *
  * 결과 PDF는 target/sample-output/ 에 저장됩니다. 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
@@ -112,6 +113,12 @@ public class SampleRunner {
         HtmlCheck html = HtmlCheck.run(roundTrip, blocked, converter, outDir);
         runner.passed += html.passed();
         runner.failures.addAll(html.failures());
+
+        System.out.println();
+        System.out.println("== PowerPoint 변환 (PptxConverter) ==");
+        PptxCheck ppt = PptxCheck.run(listByExtension(samplesDir, ".pptx"), converter, outDir);
+        runner.passed += ppt.passed();
+        runner.failures.addAll(ppt.failures());
 
         System.out.println();
         System.out.println("결과: 통과 " + runner.passed + "건, 실패 " + runner.failures.size() + "건");
@@ -310,12 +317,12 @@ public class SampleRunner {
 
     // ---------------------------------------------------------------- ZIP 변형 도우미
 
-    private interface EntryTransformer {
+    interface EntryTransformer {
         /** null이면 원본 유지 */
         byte[] transform(String name, byte[] data);
     }
 
-    private static final class Replacer implements EntryTransformer {
+    static final class Replacer implements EntryTransformer {
         private final String entry;
         private final String from;
         private final String to;
@@ -340,7 +347,7 @@ public class SampleRunner {
     }
 
     /** XML 선언 바로 뒤(없으면 맨 앞)에 문자열을 끼워 넣습니다. */
-    private static final class XmlPrefixer implements EntryTransformer {
+    static final class XmlPrefixer implements EntryTransformer {
         private final Map<String, String> inserts;
 
         XmlPrefixer(Map<String, String> inserts) {
@@ -359,7 +366,7 @@ public class SampleRunner {
         }
     }
 
-    private static File rewrite(File source, File target, EntryTransformer transformer,
+    static File rewrite(File source, File target, EntryTransformer transformer,
             Map<String, byte[]> extraEntries) throws IOException {
         ZipFile zip = new ZipFile(source);
         try {
@@ -422,6 +429,21 @@ public class SampleRunner {
         } finally {
             in.close();
         }
+    }
+
+    static File[] listByExtension(File dir, final String ext) {
+        File[] files = dir.listFiles(new java.io.FileFilter() {
+            @Override
+            public boolean accept(File f) {
+                return f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(ext)
+                        && !f.getName().startsWith("~$");
+            }
+        });
+        if (files == null) {
+            return new File[0];
+        }
+        Arrays.sort(files);
+        return files;
     }
 
     private static File[] listXlsx(File dir) {

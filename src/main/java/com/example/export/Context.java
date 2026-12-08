@@ -42,20 +42,26 @@ final class Context {
     }
 
     Context(ConversionOptions options, ConversionReport report, XSSFWorkbook wb, PDDocument doc, DocFonts fonts) {
+        this(options, report, wb, doc, fonts, null);
+    }
+
+    /** themeColors: 테마 색을 직접 줄 때 (pptx 차트). null이면 통합 문서 테마 */
+    Context(ConversionOptions options, ConversionReport report, XSSFWorkbook wb, PDDocument doc, DocFonts fonts,
+            Colors themeColors) {
         this.options = options;
         this.report = report;
         this.wb = wb;
         this.doc = doc;
         this.fonts = fonts;
-        this.colors = new Colors(wb, options.getLocale());
-        this.styles = new Styles(wb, colors);
-        this.values = new CellValues(wb, options.getLocale(), colors, report);
+        this.colors = themeColors != null ? themeColors : new Colors(wb, options.getLocale());
+        this.styles = new Styles(wb, this.colors);
+        this.values = new CellValues(wb, options.getLocale(), this.colors, report);
         this.layout = new TextLayout(fonts);
         this.deadline = System.currentTimeMillis() + options.getTimeoutSeconds() * 1000L;
         this.cellBudget = options.getMaxCells();
 
         XSSFFont f = wb.getFontAt(0);
-        this.defaultFont = TextStyle.of(f, colors);
+        this.defaultFont = TextStyle.of(f, this.colors);
         // 기본 글꼴의 최대 숫자 폭(px, 96dpi) → 열 너비 계산 기준
         DocFonts.Font[] chain = layout.chain(defaultFont);
         float px = defaultFont.size * 96f / 72f;

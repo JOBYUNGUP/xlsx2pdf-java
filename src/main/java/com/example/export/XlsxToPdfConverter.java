@@ -117,13 +117,18 @@ public class XlsxToPdfConverter {
 
     /** 업로드 크기 제한 → 보안 검사 → 동시 실행 제한 안에서 작업 실행 → 임시 파일 정리 (다른 변환기도 공유) */
     ConversionReport process(InputStream xlsx, Job work) throws IOException {
+        return process(xlsx, XlsxSanitizer.Kind.XLSX, work);
+    }
+
+    /** 문서 종류(pptx, docx 등)를 지정해 같은 절차로 실행. Job은 검사를 통과한 파일을 받음 */
+    ConversionReport process(InputStream input, XlsxSanitizer.Kind kind, Job work) throws IOException {
         Path job = Files.createTempDirectory(workRoot, "job");
         boolean acquired = false;
         try {
             Path upload = job.resolve("upload.bin");
-            copyLimited(xlsx, upload, options.getSanitizer().getMaxFileBytes());
-            Path clean = job.resolve("clean.xlsx");
-            XlsxSanitizer.Report sr = options.getSanitizer().sanitize(upload, clean);
+            copyLimited(input, upload, options.getSanitizer().getMaxFileBytes());
+            Path clean = job.resolve("clean." + kind.ext);
+            XlsxSanitizer.Report sr = options.getSanitizer().sanitize(upload, clean, kind);
             Files.delete(upload);
 
             permits.acquire();

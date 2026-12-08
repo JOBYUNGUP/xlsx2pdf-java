@@ -26,6 +26,10 @@ public final class HtmlTool {
             report = new XlsxToHtmlConverter(pdf).convert(new File(args[1]), new File(args[2]));
         } else if (args[0].equals("to-xlsx")) {
             report = new HtmlToXlsxConverter(pdf).convert(new File(args[1]), new File(args[2]));
+        } else if (args[0].equals("pptx-pdf")) {
+            report = new PptxConverter(pdf).toPdf(new File(args[1]), new File(args[2]));
+        } else if (args[0].equals("pptx-html")) {
+            report = new PptxConverter(pdf).toHtml(new File(args[1]), new File(args[2]));
         } else {
             report = pdf.convert(new File(args[1]), new File(args[2]));
         }

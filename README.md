@@ -29,6 +29,9 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 | `CellFormat` | ○ | `XlsxEditor`에 적용할 셀 서식 |
 | `XlsxToHtmlConverter` | ○ | xlsx → HTML (Excel 화면 모양, 셀 서식은 CSS 클래스) (5.4 참고) |
 | `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
+| `PptxConverter` | ○ | PowerPoint(pptx) → PDF·HTML (슬라이드 하나 = PDF 한 쪽 / HTML의 SVG 하나) (5.5 참고) |
+| `SlideRenderer`, `SlideText`, `SlideTable`, `SlidePaint`, `SlideDiagram` | | 슬라이드 그리기 (POI 그리기 + PowerPoint 글자 배치·색·그라데이션·표·SmartArt 보정) |
+| `VectorGraphics2D`, `PdfGraphics2D`, `SvgGraphics2D`, `GraphicsCanvas` | | Graphics2D → PDF/SVG 벡터 출력, 슬라이드 안 차트 |
 | `HtmlSheetWriter`, `HtmlXlsxBuilder`, `HtmlDom`, `HtmlCss`, `HtmlCellText`, `HtmlTables`, `Html` | | HTML 출력, HTML 해석·엑셀 생성 |
 | `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
 | `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
@@ -314,6 +317,25 @@ toXlsx.convert(new File("견적서.html"), new File("견적서2.xlsx")); // HTML
 
 **왕복(xlsx → HTML → xlsx)에서 돌아오지 않는 것**: 숨긴 행·열의 내용, 숨긴 시트, 조건부 서식 규칙(그 시점의 색만 고정 서식으로)·데이터 막대·아이콘, 차트·도형(그림으로 바뀜), 메모, 데이터 유효성, 정의된 이름(인쇄 영역·제목 제외).
 
+### 5.5 PowerPoint 변환 (`PptxConverter`)
+
+```java
+PptxConverter ppt = new PptxConverter(pdf);   // 엑셀 변환기와 글꼴·제한·동시 실행 수를 함께 씀 (싱글톤)
+
+ConversionReport r = ppt.toPdf(new File("발표.pptx"), new File("발표.pdf"));    // 슬라이드 크기 그대로 한 쪽씩
+ppt.toHtml(new File("발표.pptx"), new File("발표.html"));                       // 슬라이드마다 SVG 하나
+ppt.toPdf(inputStream, outputStream);                                           // 스트림도 가능 (스트림은 호출한 쪽에서 닫음)
+```
+
+- xlsx와 같은 보안 검사(`XlsxSanitizer`, pptx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
+- 숨긴 슬라이드, 발표자 메모, 애니메이션·전환 효과는 출력하지 않습니다 (숨긴 슬라이드 수는 경고에 기록).
+- 글자는 선택·검색 가능한 글자로, 도형·선·그라데이션·무늬 채우기는 벡터로 출력합니다. JPEG 그림은 다시 압축하지 않고, 같은 그림은 한 번만 넣습니다.
+- PowerPoint "PDF로 저장" 결과와 비교해 맞춘 규칙: 줄 높이·기준선, 첫 문단 앞 간격, 한글 줄바꿈(닫는 문장 부호 앞 금지), 번호 매기기·글머리 기호(Wingdings 포함), 양쪽 맞춤, 세로 쓰기, 색 변환(tint/shade는 선형 RGB), 그라데이션(선형 RGB 곡선 보간, 경로형), 무늬 채우기, 표 스타일(머리글·줄무늬·테두리), 그림 자르기·밝기·대비·회색조·투명도, 그림 도형 채우기.
+- 차트는 엑셀 변환과 같은 차트 그리기(`ChartPainter`)를 슬라이드 테마 색·글꼴로 사용합니다. 값은 차트에 저장된 값을 씁니다 (포함된 엑셀 통합 문서는 보안 검사에서 제거).
+- SmartArt는 PowerPoint가 저장해 둔 그림 부분(`ppt/diagrams/drawingN.xml`)으로 그립니다. 그 안의 그림 채우기는 생략합니다.
+- HTML: 파일 하나로 완결(그림은 data URI), 외부 주소를 읽지 않고 스크립트가 없습니다. 글자는 SVG 글자(`textLength`로 폭을 맞춰 브라우저 글꼴이 달라도 줄 배치 유지), 글꼴 조합은 CSS 클래스로 묶어 용량을 줄입니다. 인쇄하면 슬라이드마다 한 쪽.
+- 설정: `maxPages`(슬라이드 수), `timeoutSeconds`, `maxImages`, `maxImagePixels`, `renderCharts`, `renderVectorImages`, `hyperlinks`, `fontSubstitutes`, `documentTitle`이 적용됩니다.
+
 ## 6. 지원 범위
 
 ### 6.1 인쇄 설정
@@ -387,7 +409,10 @@ toXlsx.convert(new File("견적서.html"), new File("견적서2.xlsx")); // HTML
 | 미디어 | 이미지가 아닌 파일, 외부 주소를 참조하는 SVG·VML | 외부 접근 |
 
 **무력화하고 변환** (`ConversionReport.getRemovedItems()`에 기록): 외부 주소를 가리키는 연결 그림 등 외부 관계,
-http/https/mailto 이외의 하이퍼링크(`file://`, `\\서버\공유`, `C:\...`). 대상 주소를 `about:blank`로 바꿉니다.
+http/https/mailto 이외의 하이퍼링크(`file://`, `\\서버\공유`, `C:\...`, `javascript:`). 대상 주소를 `about:blank`로 바꿉니다.
+
+**pptx**: 같은 검사에 더해 pptm(매크로 사용)·vbaProject·ActiveX는 거부하고, 포함된 개체(OLE, `ppt/embeddings/`)와
+그림이 아닌 미디어(소리·동영상)는 제거한 뒤 미리 보기 그림으로 변환합니다.
 
 ### 7.2 변환 중 보호
 
@@ -450,11 +475,16 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 | 편집기(`XlsxEditor`) 확인 | 값·서식·병합·그림 반영, 위험 입력 거부 |
 | HTML 왕복 (기본 샘플, 편집 결과, `samples\*.xlsx`) | 보이는 셀의 값·수식·형식·병합·열 너비, PDF 쪽 수가 원본과 같음 |
 | 일반 HTML 표, 위험한 HTML, 보안 샘플의 HTML 변환 | 값 추정·병합·링크 정상, 위험 요소 거부 또는 무력화 |
+| 자동 생성 pptx와 `samples\*.pptx` (PDF·HTML) | 변환 성공, 슬라이드 수(숨긴 슬라이드 제외)·글자 일치, HTML에 스크립트·허용하지 않는 주소 없음 |
+| pptx 보안 샘플 (ZIP 아닌 파일, xlsx를 pptx로, pptm, vbaProject, ActiveX, XXE, 경로 조작, 패키지 밖 참조, zip bomb) | PDF·HTML 모두 거부, 출력 파일 없음 |
+| pptx 무력화 샘플 (OLE 개체, 소리, 외부 그림, `javascript:`·`file:` 링크) | 제거 후 변환, 출력에 위험 주소 없음 |
+| pptx 쪽 수 제한 | `ConversionLimitException` |
 
 - 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에, HTML 확인 결과는 `target\sample-output\html`에 저장됩니다.
 - 파일마다 `[통과]`/`[실패]`와 쪽 수·처리 시간·제거 항목·경고를 출력하고, 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
 - 실행기(`src/test/java/com/example/export/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
 - 변환 결과를 같은 xlsx의 Excel "PDF로 저장" 결과와 나란히 비교하세요. 고객 자료가 담긴 샘플은 커밋하지 마세요.
+- PowerPoint 비교용(개발 PC에 PowerPoint 필요): `make-pptx-sample.ps1`이 기능 종합 샘플 `samples\slides.pptx`를 만들고, `pptx-pdf.ps1 입력.pptx 출력.pdf`가 PowerPoint "PDF로 저장" 결과를 만듭니다.
 
 ---
 
@@ -469,6 +499,9 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 - **조건부 서식**: 수식 기준값(`=$A$1` 같은 셀 참조는 지원)이 복잡한 수식이면 최소/최대값으로 대체합니다.
 - **수식 계산**: Excel이 저장한 값을 쓰므로 Excel 인쇄와 같습니다. 단 계산값 없는 파일에서 POI가 지원하지 않는 함수는 빈 값으로 표시되고 경고에 기록됩니다.
 - **지원하지 않음**: 머리글/바닥글 그림, 메모 인쇄, 스파크라인, 피벗 차트 단추, 양식 컨트롤, 워드아트, 오른쪽→왼쪽 시트.
+
+**PowerPoint**: 차트 세부 배치(그림 영역 여백·범례 간격), 글자 그림자·네온 등 효과, 3차원, 자동 맞춤(normAutofit)의 실행 중 글자 축소,
+SmartArt 안의 그림, 동영상·소리(미리 보기 그림만), OLE 개체(미리 보기 그림만), 잉크는 PowerPoint와 다르거나 생략됩니다.
 
 표시하지 못한 요소는 `ConversionReport.getWarnings()`에 기록되므로 로그로 남겨 두면 원인을 찾기 쉽습니다.
 

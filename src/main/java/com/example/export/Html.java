@@ -203,6 +203,11 @@ final class Html {
             return byDecl.isEmpty();
         }
 
+        /** 등록 순서대로 (선언 → 클래스 이름) */
+        Iterable<Map.Entry<String, String>> entries() {
+            return byDecl.entrySet();
+        }
+
         void write(Writer w, String scope) throws IOException {
             for (Map.Entry<String, String> e : byDecl.entrySet()) {
                 w.write(scope);

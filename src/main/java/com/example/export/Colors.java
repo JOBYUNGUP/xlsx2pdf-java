@@ -29,8 +29,19 @@ final class Colors {
     private final String minorFont;
     private final String majorFont;
 
+    /** 직접 준 테마 색 (pptx 테마: 0 lt1, 1 dk1, 2 lt2, 3 dk2, 4~9 강조1~6, 10 hlink, 11 folHlink) */
+    private final Color[] themeColors;
+
     Colors(XSSFWorkbook wb) {
         this(wb, Locale.KOREA);
+    }
+
+    /** pptx 차트용: 테마 색·글꼴을 직접 지정 */
+    Colors(Color[] themeColors, String minorFont, String majorFont) {
+        this.theme = null;
+        this.themeColors = themeColors == null ? null : themeColors.clone();
+        this.minorFont = minorFont;
+        this.majorFont = majorFont;
     }
 
     /**
@@ -45,6 +56,7 @@ final class Colors {
             t = null;
         }
         this.theme = t;
+        this.themeColors = null;
         boolean korean = locale != null && "ko".equals(locale.getLanguage());
         String[] fonts = themeFonts(t, korean);
         this.minorFont = fonts[0];
@@ -166,6 +178,10 @@ final class Colors {
 
     /** 테마 색 번호 (0=lt1 ... ) → RGB */
     Color themeColor(int index, double tint) {
+        if (themeColors != null) {
+            Color c = index >= 0 && index < themeColors.length ? themeColors[index] : null;
+            return c == null ? null : tint(new byte[] {(byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue()}, tint);
+        }
         if (theme == null) {
             return null;
         }

@@ -71,15 +71,52 @@ public class XlsxSanitizer {
     static final String MAIN_TYPE =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
     private static final String HYPERLINK_TYPE_SUFFIX = "/hyperlink";
+    private static final String MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
-    private static final String[] FORBIDDEN_TYPES = {
-        "macroenabled", "vbaproject", "activex", "oleobject", "sheet.binary", "template.main",
-        "externallink", "connections+xml", "querytable", "macrosheet", "dialogsheet"
-    };
-    private static final String[] FORBIDDEN_PREFIXES = {
-        "xl/activex/", "xl/embeddings/", "xl/externallinks/", "xl/querytables/",
-        "xl/macrosheets/", "xl/dialogsheets/", "customui/", "xl/connections.xml"
-    };
+    /** 문서 종류별 검사 규칙 */
+    enum Kind {
+        XLSX("xlsx", "xl/",
+                new String[] {MAIN_TYPE},
+                new String[] {"macroenabled", "vbaproject", "activex", "oleobject", "sheet.binary", "template.main",
+                    "externallink", "connections+xml", "querytable", "macrosheet", "dialogsheet"},
+                new String[] {"xl/activex/", "xl/embeddings/", "xl/externallinks/", "xl/querytables/",
+                    "xl/macrosheets/", "xl/dialogsheets/", "customui/", "xl/connections.xml"},
+                new String[0]),
+        /** 프레젠테이션: 포함된 개체(OLE)·소리·동영상은 미리 보기 그림만 남기고 제거 */
+        PPTX("pptx", "ppt/",
+                new String[] {
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+                    "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+                    "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"},
+                new String[] {"macroenabled", "vbaproject", "activex"},
+                new String[] {"ppt/activex/", "customui/"},
+                new String[] {"ppt/embeddings/"}),
+        /** 문서: 포함된 개체(OLE)는 미리 보기 그림만 남기고 제거 */
+        DOCX("docx", "word/",
+                new String[] {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"},
+                new String[] {"macroenabled", "vbaproject", "activex"},
+                new String[] {"word/activex/", "customui/"},
+                new String[] {"word/embeddings/"});
+
+        final String ext;
+        final String media;
+        final String[] mainTypes;
+        final String[] forbiddenTypes;
+        final String[] forbiddenPrefixes;
+        final String[] removablePrefixes;
+
+        Kind(String ext, String root, String[] mainTypes, String[] forbiddenTypes, String[] forbiddenPrefixes,
+                String[] removablePrefixes) {
+            this.ext = ext;
+            this.media = root + "media/";
+            this.mainTypes = mainTypes;
+            this.forbiddenTypes = forbiddenTypes;
+            this.forbiddenPrefixes = forbiddenPrefixes;
+            this.removablePrefixes = removablePrefixes;
+        }
+    }
     private static final Set<String> IMAGE_EXTENSIONS = new HashSet<String>(Arrays.asList(
             "png", "jpg", "jpeg", "jfif", "gif", "bmp", "dib", "tif", "tiff", "emf", "wmf", "svg"));
     private static final Set<String> FORMULA_ELEMENTS = new HashSet<String>(Arrays.asList(
@@ -124,31 +161,54 @@ public class XlsxSanitizer {
      * @throws XlsxSecurityException 허용하지 않는 내용이 있는 경우
      */
     public Report sanitize(Path source, Path target) throws IOException {
+        return sanitize(source, target, Kind.XLSX);
+    }
+
+    /** 문서 종류를 지정해 검사 (pptx, docx 변환기에서 사용) */
+    Report sanitize(Path source, Path target, Kind kind) throws IOException {
         if (Files.size(source) > maxFileBytes) {
             throw new XlsxSecurityException("파일 크기가 제한(" + (maxFileBytes >> 20) + "MB)을 초과합니다.");
         }
         if (!startsWithZipSignature(source)) {
-            throw new XlsxSecurityException("xlsx 파일이 아닙니다.");
+            throw new XlsxSecurityException(kind.ext + " 파일이 아닙니다.");
         }
 
         Report report = new Report();
         Map<String, byte[]> rewritten = new HashMap<String, byte[]>();
 
         try (ZipFile zip = new ZipFile(source.toFile(), StandardCharsets.UTF_8)) {
-            List<ZipEntry> entries = listEntries(zip);
+            List<ZipEntry> entries = listEntries(zip, kind);
             Set<String> names = new HashSet<String>();
             for (ZipEntry e : entries) {
                 names.add(e.getName());
             }
 
-            checkContentTypes(zip, names);
+            checkContentTypes(zip, kind);
+
+            // 제거할 항목 (포함된 개체, 그림이 아닌 미디어): 가리키는 관계는 외부 빈 주소로 바꿈
+            Set<String> removed = new HashSet<String>();
+            for (ZipEntry e : entries) {
+                String lower = e.getName().toLowerCase(Locale.ROOT);
+                boolean remove = false;
+                for (String prefix : kind.removablePrefixes) {
+                    remove |= lower.startsWith(prefix);
+                }
+                if (kind != Kind.XLSX && lower.startsWith(kind.media) && !IMAGE_EXTENSIONS.contains(extension(lower))) {
+                    remove = true;
+                }
+                if (remove) {
+                    removed.add(e.getName());
+                    report.add((lower.startsWith(kind.media) ? "소리·동영상 제거: " : "포함된 개체 제거: ") + e.getName());
+                }
+            }
 
             long[] total = {0};
+            List<ZipEntry> kept = new ArrayList<ZipEntry>();
             for (ZipEntry e : entries) {
                 String name = e.getName();
                 String lower = name.toLowerCase(Locale.ROOT);
 
-                for (String prefix : FORBIDDEN_PREFIXES) {
+                for (String prefix : kind.forbiddenPrefixes) {
                     if (lower.startsWith(prefix)) {
                         throw new XlsxSecurityException(
                                 "매크로, ActiveX, OLE 개체, 외부 연결이 포함된 파일은 변환할 수 없습니다. (" + name + ")");
@@ -157,21 +217,25 @@ public class XlsxSanitizer {
                 if (lower.contains("vbaproject")) {
                     throw new XlsxSecurityException("매크로가 포함된 파일은 변환할 수 없습니다.");
                 }
-                if (lower.startsWith("xl/media/")) {
-                    String ext = lower.substring(lower.lastIndexOf('.') + 1);
-                    if (!IMAGE_EXTENSIONS.contains(ext)) {
+                if (removed.contains(name)) {
+                    drain(zip, e, total);   // 크기 제한만 확인하고 내보내지 않음
+                    continue;
+                }
+                kept.add(e);
+                if (lower.startsWith(kind.media)) {
+                    if (!IMAGE_EXTENSIONS.contains(extension(lower))) {
                         throw new XlsxSecurityException("허용하지 않는 미디어 파일이 포함되어 있습니다. (" + name + ")");
                     }
                 }
 
                 if (lower.endsWith(".rels")) {
                     byte[] data = read(zip, e, total);
-                    byte[] cleaned = cleanRelationships(name, data, names, report);
+                    byte[] cleaned = cleanRelationships(name, data, removed, report, kind);
                     if (cleaned != null) {
                         rewritten.put(name, cleaned);
                     }
                 } else if (lower.endsWith(".xml")) {
-                    scanXml(zip, e, total);
+                    scanXml(zip, e, total, kind);
                 } else if (lower.endsWith(".vml") || lower.endsWith(".svg")) {
                     byte[] data = read(zip, e, total);
                     String text = decode(data);
@@ -187,16 +251,22 @@ public class XlsxSanitizer {
                 }
             }
 
-            write(zip, entries, rewritten, target);
+            write(zip, kept, rewritten, target);
         } catch (ZipException ex) {
-            throw new XlsxSecurityException("손상된 xlsx 파일입니다.", ex);
+            throw new XlsxSecurityException("손상된 " + kind.ext + " 파일입니다.", ex);
         }
         return report;
     }
 
+    private static String extension(String name) {
+        int slash = name.lastIndexOf('/');
+        int dot = name.lastIndexOf('.');
+        return dot > slash ? name.substring(dot + 1) : "";
+    }
+
     // ------------------------------------------------------------------ ZIP
 
-    private List<ZipEntry> listEntries(ZipFile zip) throws XlsxSecurityException {
+    private List<ZipEntry> listEntries(ZipFile zip, Kind kind) throws XlsxSecurityException {
         List<ZipEntry> list = new ArrayList<ZipEntry>();
         Set<String> seen = new HashSet<String>();
         Enumeration<? extends ZipEntry> en = zip.entries();
@@ -208,7 +278,7 @@ public class XlsxSanitizer {
             String name = e.getName();
             checkEntryName(name);
             if (!seen.add(name.toLowerCase(Locale.ROOT))) {
-                throw new XlsxSecurityException("손상된 xlsx 파일입니다. (중복 항목)");
+                throw new XlsxSecurityException("손상된 " + kind.ext + " 파일입니다. (중복 항목)");
             }
             if (!e.isDirectory()) {
                 list.add(e);
@@ -332,40 +402,41 @@ public class XlsxSanitizer {
 
     // ------------------------------------------------------------------ [Content_Types].xml
 
-    private void checkContentTypes(ZipFile zip, Set<String> names) throws IOException {
+    private void checkContentTypes(ZipFile zip, Kind kind) throws IOException {
         ZipEntry ct = zip.getEntry("[Content_Types].xml");
         if (ct == null) {
-            throw new XlsxSecurityException("xlsx 파일이 아닙니다.");
+            throw new XlsxSecurityException(kind.ext + " 파일이 아닙니다.");
         }
-        Document doc = parseDom(read(zip, ct, new long[] {0}), "[Content_Types].xml");
+        Document doc = parseDom(read(zip, ct, new long[] {0}), "[Content_Types].xml", kind);
         boolean hasMain = false;
         for (String tag : new String[] {"Override", "Default"}) {
             NodeList list = doc.getElementsByTagNameNS("*", tag);
             for (int i = 0; i < list.getLength(); i++) {
                 String type = ((Element) list.item(i)).getAttribute("ContentType");
                 String lower = type.toLowerCase(Locale.ROOT);
-                for (String bad : FORBIDDEN_TYPES) {
+                for (String bad : kind.forbiddenTypes) {
                     if (lower.contains(bad)) {
-                        throw new XlsxSecurityException(
-                                "매크로 사용 통합 문서(xlsm), xlsb, 서식 파일이나 매크로·외부 연결이 포함된 파일은 변환할 수 없습니다.");
+                        throw new XlsxSecurityException(kind == Kind.XLSX
+                                ? "매크로 사용 통합 문서(xlsm), xlsb, 서식 파일이나 매크로·외부 연결이 포함된 파일은 변환할 수 없습니다."
+                                : "매크로나 ActiveX가 포함된 파일은 변환할 수 없습니다.");
                     }
                 }
-                if (MAIN_TYPE.equals(type)) {
-                    hasMain = true;
+                for (String main : kind.mainTypes) {
+                    hasMain |= main.equals(type);
                 }
             }
         }
         if (!hasMain) {
-            throw new XlsxSecurityException("xlsx 파일이 아닙니다.");
+            throw new XlsxSecurityException(kind.ext + " 파일이 아닙니다.");
         }
     }
 
     // ------------------------------------------------------------------ 관계(.rels)
 
     /** @return 변경된 내용, 변경이 없으면 null */
-    private byte[] cleanRelationships(String relsName, byte[] data, Set<String> names, Report report)
-            throws IOException {
-        Document doc = parseDom(data, relsName);
+    private byte[] cleanRelationships(String relsName, byte[] data, Set<String> removedParts, Report report,
+            Kind kind) throws IOException {
+        Document doc = parseDom(data, relsName, kind);
         NodeList list = doc.getElementsByTagNameNS("*", "Relationship");
         List<Element> remove = new ArrayList<Element>();
 
@@ -383,15 +454,19 @@ public class XlsxSanitizer {
                 report.add((type.endsWith(HYPERLINK_TYPE_SUFFIX) ? "하이퍼링크 제거: " : "외부 참조 제거: ")
                         + relsName + " → " + abbreviate(target));
             } else {
-                checkInternalTarget(relsName, target);
+                String part = checkInternalTarget(relsName, target);
+                if (removedParts.contains(part)) {
+                    remove.add(rel);   // 제거한 항목을 가리키는 관계 (보고는 항목 제거 때 함)
+                }
             }
         }
         if (remove.isEmpty()) {
             return null;
         }
-        // 관계를 지우면 이를 참조하는 시트/그림 XML이 깨지므로, 대상만 무해한 주소로 바꿈
+        // 관계를 지우면 이를 참조하는 시트/그림 XML이 깨지므로, 대상만 무해한 외부 주소로 바꿈
         for (Element rel : remove) {
             rel.setAttribute("Target", "about:blank");
+            rel.setAttribute("TargetMode", "External");
         }
         return serialize(doc);
     }
@@ -401,7 +476,8 @@ public class XlsxSanitizer {
         return t.startsWith("http://") || t.startsWith("https://") || t.startsWith("mailto:");
     }
 
-    private static void checkInternalTarget(String relsName, String target) throws XlsxSecurityException {
+    /** @return 패키지 안의 대상 항목 이름 (앞의 / 없이) */
+    private static String checkInternalTarget(String relsName, String target) throws XlsxSecurityException {
         if (target.isEmpty() || target.indexOf(':') >= 0 || target.startsWith("//") || target.indexOf('\\') >= 0) {
             throw new XlsxSecurityException("허용하지 않는 내부 참조가 포함된 파일입니다. (" + relsName + ")");
         }
@@ -414,22 +490,38 @@ public class XlsxSanitizer {
             int idx = relsName.lastIndexOf("_rels/");
             base = idx < 0 ? "" : relsName.substring(0, idx);
         }
-        int depth = base.isEmpty() ? 0 : base.split("/").length;
-        for (String seg : target.split("/")) {
+        List<String> path = new ArrayList<String>();
+        if (!base.isEmpty()) {
+            path.addAll(Arrays.asList(base.split("/")));
+        }
+        String t = target;
+        int hash = t.indexOf('#');
+        if (hash >= 0) {
+            t = t.substring(0, hash);
+        }
+        for (String seg : t.split("/")) {
             if (seg.equals("..")) {
-                depth--;
+                if (path.isEmpty()) {
+                    throw new XlsxSecurityException("허용하지 않는 내부 참조가 포함된 파일입니다. (" + relsName + ")");
+                }
+                path.remove(path.size() - 1);
             } else if (!seg.isEmpty() && !seg.equals(".")) {
-                depth++;
-            }
-            if (depth < 0) {
-                throw new XlsxSecurityException("허용하지 않는 내부 참조가 포함된 파일입니다. (" + relsName + ")");
+                path.add(seg);
             }
         }
+        StringBuilder sb = new StringBuilder();
+        for (String seg : path) {
+            if (sb.length() > 0) {
+                sb.append('/');
+            }
+            sb.append(seg);
+        }
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ XML 내용 검사
 
-    private void scanXml(ZipFile zip, ZipEntry e, long[] total) throws IOException {
+    private void scanXml(ZipFile zip, ZipEntry e, long[] total, Kind kind) throws IOException {
         XMLInputFactory f = XMLInputFactory.newInstance();
         f.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
         f.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
@@ -443,7 +535,8 @@ public class XlsxSanitizer {
                     if (ev == XMLStreamConstants.DTD || ev == XMLStreamConstants.ENTITY_REFERENCE) {
                         throw new XlsxSecurityException("DTD 선언이 포함된 파일은 변환할 수 없습니다. (" + e.getName() + ")");
                     }
-                    if (ev == XMLStreamConstants.START_ELEMENT && FORMULA_ELEMENTS.contains(r.getLocalName())) {
+                    if (ev == XMLStreamConstants.START_ELEMENT && FORMULA_ELEMENTS.contains(r.getLocalName())
+                            && !MATH_NS.equals(r.getNamespaceURI())) {   // 수식 편집기의 m:f(분수)는 제외
                         checkFormula(e.getName(), collectText(r));
                     }
                 }
@@ -454,7 +547,7 @@ public class XlsxSanitizer {
             if (ex.getNestedException() instanceof XlsxSecurityException) {
                 throw (XlsxSecurityException) ex.getNestedException();
             }
-            throw new XlsxSecurityException("손상된 xlsx 파일입니다. (" + e.getName() + ")", ex);
+            throw new XlsxSecurityException("손상된 " + kind.ext + " 파일입니다. (" + e.getName() + ")", ex);
         }
     }
 
@@ -503,7 +596,7 @@ public class XlsxSanitizer {
 
     // ------------------------------------------------------------------ XML 유틸
 
-    private static Document parseDom(byte[] data, String name) throws XlsxSecurityException {
+    private static Document parseDom(byte[] data, String name, Kind kind) throws XlsxSecurityException {
         if (DTD.matcher(decode(data)).find()) {
             throw new XlsxSecurityException("DTD 선언이 포함된 파일은 변환할 수 없습니다. (" + name + ")");
         }
@@ -522,7 +615,7 @@ public class XlsxSanitizer {
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         } catch (SAXException | IOException ex) {
-            throw new XlsxSecurityException("손상된 xlsx 파일입니다. (" + name + ")", ex);
+            throw new XlsxSecurityException("손상된 " + kind.ext + " 파일입니다. (" + name + ")", ex);
         }
     }
 
