@@ -23,7 +23,7 @@
 - 사용자에게 보여 줄 예외 메시지는 한국어, 내부 정보(경로·스택) 노출 금지
 
 ## 코드 규칙
-- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException)
+- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat)
 - 나머지 클래스는 package-private 유지
 - 주석·로그·예외 메시지는 한국어
 - 좌표 단위는 pt, 쪽 좌표는 왼쪽 위 기준 (Canvas가 PDF 좌표로 변환)

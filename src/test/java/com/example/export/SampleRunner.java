@@ -81,6 +81,12 @@ public class SampleRunner {
         }
 
         System.out.println();
+        System.out.println("== 편집기 (XlsxEditor) ==");
+        EditorCheck editor = EditorCheck.run(basic, outDir, converter);
+        runner.passed += editor.passed();
+        runner.failures.addAll(editor.failures());
+
+        System.out.println();
         System.out.println("== " + samplesDir.getPath() + " ==");
         File[] normal = listXlsx(samplesDir);
         File[] security = listXlsx(new File(samplesDir, "security"));

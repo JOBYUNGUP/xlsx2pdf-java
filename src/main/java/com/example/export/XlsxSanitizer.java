@@ -396,7 +396,7 @@ public class XlsxSanitizer {
         return serialize(doc);
     }
 
-    private static boolean isSafeHyperlink(String target) {
+    static boolean isSafeHyperlink(String target) {
         String t = target.toLowerCase(Locale.ROOT);
         return t.startsWith("http://") || t.startsWith("https://") || t.startsWith("mailto:");
     }
@@ -478,13 +478,23 @@ public class XlsxSanitizer {
     }
 
     private static void checkFormula(String part, String formula) throws XlsxSecurityException {
-        if (DANGEROUS_FUNCTION.matcher(formula).find()) {
+        if (hasDangerousFunction(formula)) {
             throw new XlsxSecurityException(
                     "외부에 접근하는 함수(WEBSERVICE, RTD, IMAGE 등)가 포함된 파일은 변환할 수 없습니다. (" + part + ")");
         }
-        if (EXTERNAL_REFERENCE.matcher(stripStringLiterals(formula)).find()) {
+        if (hasExternalReference(formula)) {
             throw new XlsxSecurityException("다른 통합 문서를 참조하는 수식이 포함된 파일은 변환할 수 없습니다. (" + part + ")");
         }
+    }
+
+    /** 외부에 접근하는 함수(WEBSERVICE, RTD, CALL 등)가 있는지. XlsxEditor도 같은 규칙을 씀 */
+    static boolean hasDangerousFunction(String formula) {
+        return DANGEROUS_FUNCTION.matcher(formula).find();
+    }
+
+    /** 다른 통합 문서 참조([1]Sheet1!A1)가 있는지. XlsxEditor도 같은 규칙을 씀 */
+    static boolean hasExternalReference(String formula) {
+        return EXTERNAL_REFERENCE.matcher(stripStringLiterals(formula)).find();
     }
 
     private static String stripStringLiterals(String formula) {

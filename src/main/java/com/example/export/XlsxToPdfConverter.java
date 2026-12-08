@@ -255,7 +255,7 @@ public class XlsxToPdfConverter {
         }
     }
 
-    private static void copyLimited(InputStream in, Path target, long limit) throws IOException {
+    static void copyLimited(InputStream in, Path target, long limit) throws IOException {
         byte[] b = new byte[16384];
         long total = 0;
         try (OutputStream out = Files.newOutputStream(target)) {
@@ -270,7 +270,7 @@ public class XlsxToPdfConverter {
         }
     }
 
-    private static void deleteQuietly(Path dir) {
+    static void deleteQuietly(Path dir) {
         try {
             Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
                 @Override

@@ -25,6 +25,8 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 | `XlsxSanitizer` | ○ | 업로드 파일 보안 검사·정리 |
 | `XlsxSecurityException` | ○ | 보안 검사 불통과 예외 (`IOException` 하위) |
 | `ConversionLimitException` | ○ | 쪽·셀·시간 제한 초과 예외 (`XlsxSecurityException` 하위) |
+| `XlsxEditor` | ○ | xlsx 열기·편집(값·수식·그림·서식·병합) 후 xlsx/PDF로 저장 (5.3 참고) |
+| `CellFormat` | ○ | `XlsxEditor`에 적용할 셀 서식 |
 | `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
 | `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
 | `CellValues`, `TextLayout`, `TextStyle` | | 값 표시 형식, 줄바꿈, 글자 서식 |
@@ -216,6 +218,66 @@ public class ExcelPdfController {
 - PDF를 메모리에 먼저 만든 뒤 응답하므로 실패 시 깨진 파일이 내려가지 않습니다.
 - 사용자 파일명을 다운로드 이름에 쓰려면 헤더 주입을 막기 위해 RFC 5987 방식으로 인코딩하세요.
 - `multipartResolver`의 `maxUploadSize`도 검사기의 최대 크기와 맞춥니다.
+
+### 5.3 엑셀 편집 (`XlsxEditor`)
+
+양식 xlsx를 열어 값·수식·그림·서식·병합을 넣고, 다른 이름의 xlsx나 PDF로 저장합니다.
+
+```java
+try (XlsxEditor ed = XlsxEditor.open(new File("견적서_양식.xlsx"))) {   // 보안 검사 후 열기
+    ed.selectSheet("견적서");                                          // 처음에는 첫 시트가 선택됨
+    ed.setText("B2", "홍길동")
+      .setDate("F2", LocalDate.now())
+      .setNumber("C5", 15000)
+      .setFormula("D5", "B5*C5")
+      .setHyperlink("B20", "https://example.com", "안내 페이지");
+
+    CellFormat header = new CellFormat()
+            .fontName("맑은 고딕").fontSize(11).bold(true).fontColor("#FFFFFF")
+            .background("#4472C4")
+            .align(HorizontalAlignment.CENTER).verticalAlign(VerticalAlignment.CENTER)
+            .border(BorderStyle.THIN, "#000000");
+    ed.setFormat("B4:D4", header);
+    ed.setFormat("C5:D10", new CellFormat().numberFormat("#,##0"));
+    ed.merge("B1:D1", new CellFormat().align(HorizontalAlignment.CENTER).fontSize(16));
+    ed.setOutline("B4:D10", BorderStyle.MEDIUM, "#000000");
+
+    ed.addImage("F1", Files.readAllBytes(Paths.get("도장.png")), 60, 0);  // 너비 60pt, 높이는 비율 유지
+
+    ed.saveAs(new File("견적서_홍길동.xlsx"));
+    ed.saveAsPdf(new File("견적서_홍길동.pdf"), converter);            // converter: 싱글톤 XlsxToPdfConverter
+}
+```
+
+| 구분 | 메서드 |
+|---|---|
+| 열기 | `XlsxEditor.open(File/InputStream[, XlsxSanitizer])`, `XlsxEditor.create()` (빈 통합 문서) |
+| 시트 | `selectSheet(이름/번호)`, `addSheet`, `getSheetNames`, `getCurrentSheetName` |
+| 값 | `setText`, `setNumber`, `setBoolean`, `setDate`(Date·LocalDate·LocalDateTime), `setValue`(형식 자동), `setFormula`, `setHyperlink`, `clear`, `getText`(표시되는 문자열) |
+| 그림 | `addImage(셀, 그림[, 너비pt, 높이pt])`, `addImageInRange(범위, 그림, 비율유지)` — PNG·JPEG·GIF |
+| 서식 | `setFormat(범위, CellFormat)`, `setOutline`(바깥 테두리), `setColumnWidth`, `setRowHeight` |
+| 병합 | `merge(범위[, CellFormat])`, `unmerge` |
+| 인쇄 설정 | `setLandscape`, `setFitToPage(가로 쪽수, 세로 쪽수)`, `setPrintArea` |
+| 저장 | `saveAs(File)`, `write(OutputStream)`, `saveAsPdf(File, 변환기)`, `writePdf(OutputStream, 변환기)` |
+
+`CellFormat` 항목:
+
+| 분류 | 메서드 |
+|---|---|
+| 글꼴 | `fontName`, `fontSize`, `bold`, `italic`, `underline`(한 줄·두 줄·회계용), `strikeout`, `fontColor`, `superscript`, `subscript` |
+| 정렬 | `align`(가로), `verticalAlign`(세로), `wrapText`(줄 바꿈), `shrinkToFit`(셀에 맞춤), `indent`, `rotation`, `verticalText` |
+| 채우기 | `background`, `noBackground` |
+| 테두리 | `border`(네 변), `borderTop`/`Bottom`/`Left`/`Right`, `noBorder` — 선 종류는 POI `BorderStyle`(THIN, MEDIUM, THICK, DASHED, DOTTED, DOUBLE 등) |
+| 표시 형식 | `numberFormat` (예: `#,##0`, `0.0%`, `yyyy-mm-dd`, `@`) |
+| 보호 | `locked`, `hidden` (시트 보호 시 효과) |
+
+- **지정한 항목만 바뀝니다.** 예를 들어 `new CellFormat().bold(true)`를 적용하면 굵게만 바뀌고 양식의 테두리·글꼴·표시 형식은 유지됩니다. 같은 서식은 재사용되어 서식 수가 불어나지 않습니다.
+- 주소는 Excel 형식(`B3`, `A1:D5`)이고 현재 선택된 시트에 적용됩니다. 한 번에 다룰 수 있는 범위는 10만 셀까지입니다.
+- 병합하면 Excel처럼 왼쪽 위 셀 값만 남습니다. 이미 병합된 영역과 겹치면 거부합니다.
+- 보안: 열 때 `XlsxSanitizer` 검사를 거치고, 외부 접근 함수(WEBSERVICE 등)·다른 통합 문서 참조 수식·http/https/mailto 외의 링크는 넣을 수 없습니다. 그림은 10MB, 4천만 화소, 통합 문서당 500개까지입니다.
+- 잘못된 입력은 한국어 메시지의 `IllegalArgumentException`을 던집니다(사용자에게 보여 줘도 됨).
+- 저장할 때 수식을 계산해 결과를 함께 저장하고, Excel에서 열 때 다시 계산하도록 표시합니다. 계산하지 못한 수식은 `getWarnings()`에 남습니다.
+- 파일 전체를 메모리에 올리며 스레드 안전하지 않습니다. 요청마다 열고 `close` 하세요.
 
 ---
 
