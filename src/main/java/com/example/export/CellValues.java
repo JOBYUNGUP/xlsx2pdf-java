@@ -4,15 +4,11 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.apache.poi.ss.formula.eval.ErrorEval;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.CellValue;
-import org.apache.poi.ss.usermodel.DataFormatter;
-import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
@@ -40,6 +36,13 @@ final class CellValues {
         int formatIndex;
         /** 표시 형식의 [빨강] 등 색 */
         Color formatColor;
+        /** 채움 문자(*x) 위치: text() 안의 인덱스, 없으면 -1 */
+        int fillAt = -1;
+        char fillChar;
+        /** 여백(_x): {text() 안의 인덱스, 폭 기준 글자} */
+        List<int[]> pads = java.util.Collections.emptyList();
+        /** 셀 전체를 #으로 표시 (음수 날짜 등) */
+        boolean hashes;
 
         String text() {
             StringBuilder sb = new StringBuilder();
@@ -47,6 +50,53 @@ final class CellValues {
                 sb.append(r.text);
             }
             return sb.toString();
+        }
+
+        /** 채움 문자(*x)를 셀 너비만큼 넣어야 하는지 */
+        boolean hasFill() {
+            return fillAt >= 0 && fillAt <= text().length();
+        }
+
+        /** 표시할 조각: 여백(_x)은 폭만 차지하는 보이지 않는 글자. 채움 문자는 넣지 않음 */
+        List<Run> displayRuns(TextStyle font) {
+            if (pads.isEmpty()) {
+                return runs;
+            }
+            String t = text();
+            return slice(t, 0, t.length(), font);
+        }
+
+        /** 채움 문자 앞 부분 (여백 포함) */
+        List<Run> beforeFill(TextStyle font) {
+            String t = text();
+            return slice(t, 0, Math.min(fillAt, t.length()), font);
+        }
+
+        /** 채움 문자 뒤 부분 (여백 포함) */
+        List<Run> afterFill(TextStyle font) {
+            String t = text();
+            return slice(t, Math.min(fillAt, t.length()), t.length(), font);
+        }
+
+        private List<Run> slice(String t, int from, int to, TextStyle font) {
+            List<Run> out = new ArrayList<Run>();
+            int start = from;
+            for (int[] p : pads) {
+                if (p[0] < from || p[0] >= to) {
+                    continue;
+                }
+                if (p[0] > start) {
+                    out.add(new Run(t.substring(start, p[0]), null));
+                }
+                TextStyle hidden = font.copy();
+                hidden.hidden = true;
+                out.add(new Run(String.valueOf((char) p[1]), hidden));
+                start = p[0] + 1;
+            }
+            if (start < to) {
+                out.add(new Run(t.substring(start, to), null));
+            }
+            return out;
         }
     }
 
@@ -60,12 +110,7 @@ final class CellValues {
         }
     }
 
-    private static final Pattern COLOR = Pattern.compile(
-            "\\[(Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|검정|파랑|녹청|녹색|자홍|빨강|흰색|노랑|Color\\s*(\\d+))\\]",
-            Pattern.CASE_INSENSITIVE);
-
     private final XSSFWorkbook wb;
-    private final DataFormatter formatter;
     private final Locale locale;
     private final XSSFFormulaEvaluator evaluator;
     private final Colors colors;
@@ -75,7 +120,6 @@ final class CellValues {
 
     CellValues(XSSFWorkbook wb, Locale locale, Colors colors, ConversionReport report) {
         this.wb = wb;
-        this.formatter = new DataFormatter(locale);
         this.locale = locale;
         this.evaluator = wb.getCreationHelper().createFormulaEvaluator();
         this.evaluator.setIgnoreMissingWorkbooks(true);
@@ -207,109 +251,52 @@ final class CellValues {
     private Content number(Content c, double value) {
         c.kind = Kind.NUMBER;
         c.number = value;
-        c.general = c.format == null || "General".equalsIgnoreCase(c.format) || c.format.isEmpty();
-        c.runs.add(new Run(formatNumber(value, c.formatIndex, c.format), null));
-        c.formatColor = sectionColor(c.format, value, false);
+        apply(c, NumFmt.format(value, c.format, use1904));
         return c;
     }
 
-    String formatNumber(double value, int index, String format) {
-        // POI가 날짜로 인식하지 못하는 형식(따옴표 안 한글 등)은 날짜 형식기로 직접 처리
-        if (format != null && looksLikeDate(format) && !DateUtil.isADateFormat(index, format)
-                && DateUtil.isValidExcelDate(value)) {
-            try {
-                java.util.Date d = DateUtil.getJavaDate(value, use1904);
-                return org.apache.poi.ss.format.CellFormat.getInstance(locale, format).apply(d).text;
-            } catch (RuntimeException e) {
-                // 아래 일반 처리
-            }
-        }
-        try {
-            String s = formatter.formatRawCellContents(value, index, format, use1904);
-            return s == null ? "" : s;
-        } catch (RuntimeException e) {
-            return Double.toString(value);
-        }
+    private void apply(Content c, NumFmt.Result r) {
+        c.runs.clear();
+        c.runs.add(new Run(r.text, null));
+        c.general = r.general;
+        c.formatColor = colorOf(r.color);
+        c.fillAt = r.fillAt;
+        c.fillChar = r.fill;
+        c.pads = r.pads;
+        c.hashes = r.hashes;
     }
 
-    /** 표시 형식 문자열 (한국어 환경의 기본 날짜 형식 보정 포함) */
+    /** 다른 표시 형식(조건부 서식 등)으로 숫자를 다시 표시 */
+    Content formatted(double value, String format) {
+        Content c = new Content();
+        c.kind = Kind.NUMBER;
+        c.number = value;
+        c.format = format;
+        return number(c, value);
+    }
+
+    String formatNumber(double value, int index, String format) {
+        return NumFmt.format(value, format == null ? "General" : format, use1904).text;
+    }
+
+    /** 표시 형식 문자열: 파일에 정의된 형식, 없으면 한국어 Excel의 기본 형식 */
     String formatString(XSSFCellStyle style) {
         int id = style.getDataFormat();
-        if (korean) {
-            if (id == 14) {
-                return "yyyy-mm-dd";
-            }
-            if (id == 22) {
-                return "yyyy-mm-dd h:mm";
-            }
+        String own = null;
+        try {
+            own = wb.getStylesSource().getNumberFormatAt((short) id);
+        } catch (RuntimeException ignore) {
+            own = null;
+        }
+        if (own != null) {
+            return own;
+        }
+        String b = NumFmt.builtin(id);
+        if (b != null) {
+            return b;
         }
         String f = style.getDataFormatString();
-        return f == null ? "General" : localize(f);
-    }
-
-    /** 따옴표·대괄호·이스케이프를 뺀 뒤 날짜/시간 기호가 있는지 */
-    static boolean looksLikeDate(String format) {
-        String f = sections(format)[0];
-        StringBuilder sb = new StringBuilder();
-        boolean quote = false;
-        boolean bracket = false;
-        for (int i = 0; i < f.length(); i++) {
-            char ch = f.charAt(i);
-            if (ch == '\\' || ch == '_' || ch == '*') {
-                i++;
-                continue;
-            }
-            if (ch == '"') {
-                quote = !quote;
-                continue;
-            }
-            if (quote) {
-                continue;
-            }
-            if (ch == '[') {
-                bracket = true;
-                continue;
-            }
-            if (ch == ']') {
-                bracket = false;
-                continue;
-            }
-            if (!bracket) {
-                sb.append(Character.toLowerCase(ch));
-            }
-        }
-        String s = sb.toString();
-        if (s.contains("general") || s.contains("e+") || s.contains("e-")) {
-            return false;
-        }
-        return s.matches(".*[ydhs].*") || (s.contains("m") && !s.matches(".*[0#?].*"));
-    }
-
-    /** Excel 한국어 요일 형식(aaa=화, aaaa=화요일) → Java 요일 형식 */
-    static String localize(String f) {
-        if (f.indexOf('a') < 0 && f.indexOf('A') < 0) {
-            return f;
-        }
-        StringBuilder sb = new StringBuilder();
-        boolean quote = false;
-        for (int i = 0; i < f.length(); i++) {
-            char ch = f.charAt(i);
-            if (ch == '"') {
-                quote = !quote;
-            }
-            if (!quote && (ch == 'a' || ch == 'A') && f.regionMatches(true, i, "aaa", 0, 3)
-                    && !f.regionMatches(true, i, "am/pm", 0, 5)) {
-                int n = 0;
-                while (i + n < f.length() && Character.toLowerCase(f.charAt(i + n)) == 'a') {
-                    n++;
-                }
-                sb.append(n >= 4 ? "dddd" : "ddd");
-                i += n - 1;
-                continue;
-            }
-            sb.append(ch);
-        }
-        return sb.toString();
+        return f == null ? "General" : f;
     }
 
     private void text(Content c, String s) {
@@ -350,88 +337,50 @@ final class CellValues {
         if (c.format == null || "General".equalsIgnoreCase(c.format) || "@".equals(c.format)) {
             return;
         }
-        String[] sections = sections(c.format);
-        if (sections.length >= 4) {
-            String sec = sections[3];
-            c.formatColor = color(sec);
-            String body = COLOR.matcher(sec).replaceAll("").replaceAll("\\[[^\\]]*\\]", "");
-            if (body.contains("@") && c.runs.size() == 1 && c.runs.get(0).style == null) {
-                String literal = body.replace("\"", "").replaceAll("_.", " ").replace("\\", "").replaceAll("\\*.", "");
-                String v = c.runs.get(0).text;
-                c.runs.set(0, new Run(literal.replace("@", v), null));
-            }
+        String v = c.text();
+        NumFmt.Result r = NumFmt.formatText(v, c.format);
+        c.formatColor = colorOf(r.color);
+        if (!r.text.equals(v) || r.fillAt >= 0 || !r.pads.isEmpty()) {
+            c.runs.clear();
+            c.runs.add(new Run(r.text, null));
+            c.fillAt = r.fillAt;
+            c.fillChar = r.fill;
+            c.pads = r.pads;
         }
     }
 
-    Color sectionColor(String format, double value, boolean text) {
-        if (format == null) {
+    /** 표시 형식의 색 이름 → 색 */
+    private Color colorOf(String name) {
+        if (name == null) {
             return null;
         }
-        String[] sections = sections(format);
-        String sec;
-        boolean conditional = format.matches("(?s).*\\[[<>=].*");
-        if (conditional) {
-            sec = sections[0];
-            for (String s : sections) {
-                Matcher m = Pattern.compile("\\[(<=|>=|<>|<|>|=)\\s*(-?[0-9.]+)\\]").matcher(s);
-                if (m.find()) {
-                    double t = Double.parseDouble(m.group(2));
-                    String op = m.group(1);
-                    boolean ok = op.equals("<") ? value < t : op.equals(">") ? value > t : op.equals("<=") ? value <= t
-                            : op.equals(">=") ? value >= t : op.equals("=") ? value == t : value != t;
-                    if (ok) {
-                        sec = s;
-                        break;
-                    }
-                } else {
-                    sec = s;
-                }
+        if (name.startsWith("color")) {
+            try {
+                return indexed(Integer.parseInt(name.substring(5)) + 7);
+            } catch (NumberFormatException e) {
+                return null;
             }
-        } else if (value > 0 || sections.length == 1) {
-            sec = sections[0];
-        } else if (value < 0) {
-            sec = sections.length >= 2 ? sections[1] : sections[0];
-        } else {
-            sec = sections.length >= 3 ? sections[2] : sections[0];
         }
-        return color(sec);
-    }
-
-    private Color color(String section) {
-        Matcher m = COLOR.matcher(section);
-        if (!m.find()) {
-            return null;
+        switch (name) {
+            case "black":
+                return Color.BLACK;
+            case "blue":
+                return new Color(0, 0, 255);
+            case "cyan":
+                return new Color(0, 255, 255);
+            case "green":
+                return new Color(0, 255, 0);
+            case "magenta":
+                return new Color(255, 0, 255);
+            case "red":
+                return new Color(255, 0, 0);
+            case "white":
+                return Color.WHITE;
+            case "yellow":
+                return new Color(255, 255, 0);
+            default:
+                return null;
         }
-        String n = m.group(1).toLowerCase(Locale.ROOT);
-        if (m.group(2) != null) {
-            int idx = Integer.parseInt(m.group(2));
-            return indexed(idx + 7);
-        }
-        if (n.equals("black") || n.equals("검정")) {
-            return Color.BLACK;
-        }
-        if (n.equals("blue") || n.equals("파랑")) {
-            return new Color(0, 0, 255);
-        }
-        if (n.equals("cyan") || n.equals("녹청")) {
-            return new Color(0, 255, 255);
-        }
-        if (n.equals("green") || n.equals("녹색")) {
-            return new Color(0, 255, 0);
-        }
-        if (n.equals("magenta") || n.equals("자홍")) {
-            return new Color(255, 0, 255);
-        }
-        if (n.equals("red") || n.equals("빨강")) {
-            return new Color(255, 0, 0);
-        }
-        if (n.equals("white") || n.equals("흰색")) {
-            return Color.WHITE;
-        }
-        if (n.equals("yellow") || n.equals("노랑")) {
-            return new Color(255, 255, 0);
-        }
-        return null;
     }
 
     private Color indexed(int idx) {
@@ -476,42 +425,17 @@ final class CellValues {
         return out.toArray(new String[0]);
     }
 
-    /** 일반 형식 숫자를 주어진 글자 수 안에 맞춤 (Excel처럼 자릿수 줄이기 → 지수 표기) */
+    /** 일반 형식 숫자를 주어진 글자 수 안에 맞춤 (Excel처럼 자릿수 줄이기 → 지수 표기). 맞출 수 없으면 null */
     static String fitGeneral(double v, int maxChars) {
-        if (maxChars <= 0) {
+        int avail = maxChars - (v < 0 ? 1 : 0);
+        if (avail <= 0) {
             return null;
         }
-        String plain = trimZeros(new java.math.BigDecimal(v).round(new java.math.MathContext(15)).toPlainString());
-        if (plain.length() <= maxChars) {
-            return plain;
+        String g = NumFmt.generalText(Math.abs(v), avail);
+        if (g == null || g.length() > avail) {
+            return null;
         }
-        double abs = Math.abs(v);
-        if (abs >= 1e-4 && abs < 1e11) {
-            int intLen = (long) abs == 0 ? 1 : Long.toString((long) abs).length();
-            int decimals = maxChars - intLen - (v < 0 ? 1 : 0) - 1;
-            if (decimals >= 0) {
-                String s = trimZeros(String.format(Locale.ROOT, "%." + decimals + "f", v));
-                if (s.length() <= maxChars) {
-                    return s;
-                }
-            }
-        }
-        for (int d = Math.min(5, maxChars - 6); d >= 0; d--) {
-            String s = String.format(Locale.ROOT, "%." + d + "E", v);
-            s = s.replaceAll("\\.?0+E", "E").replace("E", "E+").replace("E+-", "E-");
-            s = s.replaceAll("E([+-])(\\d)$", "E$10$2");
-            if (s.length() <= maxChars) {
-                return s;
-            }
-        }
-        return null;
-    }
-
-    private static String trimZeros(String s) {
-        if (s.contains(".") && !s.contains("E")) {
-            s = s.replaceAll("0+$", "").replaceAll("\\.$", "");
-        }
-        return s;
+        return (v < 0 ? "-" : "") + g;
     }
 
     static String errorText(byte code) {
@@ -523,7 +447,7 @@ final class CellValues {
     }
 
     boolean isDateFormatted(Content c) {
-        return c.kind == Kind.NUMBER && DateUtil.isADateFormat(c.formatIndex, c.format);
+        return c.kind == Kind.NUMBER && NumFmt.isDate(c.format);
     }
 
     static boolean hasValue(Cell cell) {

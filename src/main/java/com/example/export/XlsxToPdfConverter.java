@@ -101,7 +101,22 @@ public class XlsxToPdfConverter {
     }
 
     /** 스트림 → 스트림 (스트림은 호출한 쪽에서 닫습니다) */
-    public ConversionReport convert(InputStream xlsx, OutputStream pdf) throws IOException {
+    public ConversionReport convert(InputStream xlsx, final OutputStream pdf) throws IOException {
+        return process(xlsx, new Job() {
+            @Override
+            public void run(Path clean, ConversionReport report) throws IOException {
+                render(clean, pdf, report);
+            }
+        });
+    }
+
+    /** 검사를 통과한 xlsx로 하는 작업 */
+    interface Job {
+        void run(Path cleanXlsx, ConversionReport report) throws IOException;
+    }
+
+    /** 업로드 크기 제한 → 보안 검사 → 동시 실행 제한 안에서 작업 실행 → 임시 파일 정리 (다른 변환기도 공유) */
+    ConversionReport process(InputStream xlsx, Job work) throws IOException {
         Path job = Files.createTempDirectory(workRoot, "job");
         boolean acquired = false;
         try {
@@ -114,7 +129,7 @@ public class XlsxToPdfConverter {
             permits.acquire();
             acquired = true;
             ConversionReport report = new ConversionReport(sr);
-            render(clean, pdf, report);
+            work.run(clean, report);
             return report;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -127,27 +142,119 @@ public class XlsxToPdfConverter {
         }
     }
 
-    private void render(Path xlsx, OutputStream out, ConversionReport report) throws IOException {
-        OPCPackage pkg;
+    /** xlsx가 아닌 입력(HTML 등)의 작업: 임시 폴더 하나를 받아 씀 */
+    interface Work {
+        void run(Path workDir, ConversionReport report) throws IOException;
+    }
+
+    /** 동시 실행 제한·임시 폴더 정리를 xlsx 변환과 같게 적용해 작업 실행 */
+    ConversionReport processOther(Work work) throws IOException {
+        Path job = Files.createTempDirectory(workRoot, "job");
+        boolean acquired = false;
         try {
-            pkg = OPCPackage.open(xlsx.toFile(), PackageAccess.READ);
-        } catch (InvalidFormatException | RuntimeException e) {
-            throw new XlsxSecurityException("xlsx 파일을 열 수 없습니다.", e);
-        }
-        XSSFWorkbook wb = null;
-        PDDocument doc = new PDDocument();
-        DocFonts docFonts = null;
-        Drawings drawings = null;
-        try {
-            try {
-                wb = new XSSFWorkbook(pkg);
-            } catch (RuntimeException e) {
-                throw new XlsxSecurityException("xlsx 파일을 읽을 수 없습니다.", e);
+            permits.acquire();
+            acquired = true;
+            ConversionReport report = new ConversionReport(new XlsxSanitizer.Report());
+            work.run(job, report);
+            return report;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("변환이 중단되었습니다.", e);
+        } finally {
+            if (acquired) {
+                permits.release();
             }
-            docFonts = new DocFonts(fonts, doc, defaultFamily, options.getFallbackFontFamilies(), report);
-            docFonts.setSubstitutes(options.getFontSubstitutes());
-            Context ctx = new Context(options, report, wb, doc, docFonts);
-            drawings = new Drawings(ctx);
+            deleteQuietly(job);
+        }
+    }
+
+    FontRegistry fontRegistry() {
+        return fonts;
+    }
+
+    ConversionOptions options() {
+        return options;
+    }
+
+    /**
+     * 변환 1건 동안 쓰는 통합 문서·글꼴·그리기 객체. 닫으면 모두 정리됩니다.
+     * doc은 글자 폭 계산과 그리기에 쓰는 PDF 문서입니다(HTML 변환에서는 저장하지 않음).
+     */
+    final class Session implements java.io.Closeable {
+        final OPCPackage pkg;
+        final XSSFWorkbook wb;
+        final PDDocument doc;
+        final DocFonts docFonts;
+        final Context ctx;
+        final Drawings drawings;
+
+        Session(Path xlsx, ConversionReport report) throws IOException {
+            try {
+                pkg = OPCPackage.open(xlsx.toFile(), PackageAccess.READ);
+            } catch (InvalidFormatException | RuntimeException e) {
+                throw new XlsxSecurityException("xlsx 파일을 열 수 없습니다.", e);
+            }
+            PDDocument d = null;
+            DocFonts f = null;
+            try {
+                try {
+                    wb = new XSSFWorkbook(pkg);
+                } catch (RuntimeException e) {
+                    throw new XlsxSecurityException("xlsx 파일을 읽을 수 없습니다.", e);
+                }
+                d = new PDDocument();
+                f = new DocFonts(fonts, d, defaultFamily, options.getFallbackFontFamilies(), report);
+                f.setSubstitutes(options.getFontSubstitutes());
+                ctx = new Context(options, report, wb, d, f);
+                drawings = new Drawings(ctx);
+                doc = d;
+                docFonts = f;
+            } catch (IOException | RuntimeException e) {
+                closeQuietly(d, f, null);
+                pkg.revert();
+                throw e;
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                closeQuietly(doc, docFonts, drawings);
+            } finally {
+                pkg.revert();
+            }
+        }
+    }
+
+    /** 다른 형식 변환에 쓰는 빈 작업 공간 (통합 문서 없이 글꼴 계산만 필요할 때) */
+    DocFonts newDocFonts(PDDocument doc, ConversionReport report) {
+        DocFonts f = new DocFonts(fonts, doc, defaultFamily, options.getFallbackFontFamilies(), report);
+        f.setSubstitutes(options.getFontSubstitutes());
+        return f;
+    }
+
+    private static void closeQuietly(PDDocument doc, DocFonts docFonts, Drawings drawings) throws IOException {
+        try {
+            if (doc != null) {
+                doc.close();
+            }
+        } finally {
+            if (docFonts != null) {
+                docFonts.close();
+            }
+            if (drawings != null) {
+                drawings.close();
+            }
+        }
+    }
+
+    private void render(Path xlsx, OutputStream out, ConversionReport report) throws IOException {
+        Session session = new Session(xlsx, report);
+        try {
+            XSSFWorkbook wb = session.wb;
+            PDDocument doc = session.doc;
+            Context ctx = session.ctx;
+            Drawings drawings = session.drawings;
 
             // 1단계: 시트별 쪽 나누기
             List<Object[]> plans = new ArrayList<Object[]>();
@@ -163,7 +270,7 @@ public class XlsxToPdfConverter {
                     total++;
                     continue;
                 }
-                SheetModel model = new SheetModel(sheet, ctx);
+                SheetModel model = new SheetModel(sheet, ctx, true);
                 List<Drawings.Item> objects = drawings.collect(model);
                 List<CellRangeAddress> areas = PrintLayout.areas(model, objects);
                 if (areas.isEmpty()) {
@@ -214,17 +321,7 @@ public class XlsxToPdfConverter {
             info.setCreationDate(Calendar.getInstance());
             doc.save(out);
         } finally {
-            try {
-                doc.close();
-            } finally {
-                if (docFonts != null) {
-                    docFonts.close();
-                }
-                if (drawings != null) {
-                    drawings.close();
-                }
-                pkg.revert();
-            }
+            session.close();
         }
     }
 

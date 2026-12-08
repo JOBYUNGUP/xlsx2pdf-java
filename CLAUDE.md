@@ -23,7 +23,7 @@
 - 사용자에게 보여 줄 예외 메시지는 한국어, 내부 정보(경로·스택) 노출 금지
 
 ## 코드 규칙
-- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat)
+- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter)
 - 나머지 클래스는 package-private 유지
 - 주석·로그·예외 메시지는 한국어
 - 좌표 단위는 pt, 쪽 좌표는 왼쪽 위 기준 (Canvas가 PDF 좌표로 변환)
@@ -34,9 +34,13 @@
 - 샘플 변환: `.\run-samples.ps1` (자동 생성 샘플 + `samples\`, `samples\security\` → `target\sample-output`, 실패 시 종료 코드 1)
   - 실행기는 `src/test/java/.../SampleRunner.java` (테스트 라이브러리 없이 main으로 실행, 배포 jar에 미포함)
 - 변경 후에는 샘플 xlsx로 변환해 PDF를 직접 확인하고, Excel "PDF로 저장" 결과와 비교
+- HTML 변환 변경 후에는 왕복(xlsx → HTML → xlsx)으로 값·형식·쪽이 원본과 같은지 확인 (run-samples.ps1의 HTML 확인)
+  - HTML 해석은 직접 만든 HtmlDom/HtmlCss (jsoup 등 추가 금지), 외부 주소(그림·스타일시트)는 읽지 않음
+  - HTML 속성으로 받은 XML 조각은 DOCTYPE 거부 + 스키마 검사(validate) 후에만 사용
 - 보안 관련 변경 후에는 거부되어야 하는 샘플(매크로, 외부 연결, XXE, zip bomb 등)이 계속 거부되는지 확인
 
 ## 알려진 한계 (개선 후보)
 - 차트 세부 배치, 지원하지 않는 차트 종류(방사형·거품형 등), 일부 도형
 - 머리글/바닥글 그림(&G), 메모 인쇄, 스파크라인
+- HTML 왕복에서 복원 안 됨: 숨긴 행·열 내용, 조건부 서식 규칙·데이터 막대·아이콘, 차트·도형(그림으로 바뀜)
 - 샘플로 확인하지 못한 기능: 도형 그룹, 그림 회전·자르기, 음수 데이터 막대, x14 전용 아이콘 집합, WMF

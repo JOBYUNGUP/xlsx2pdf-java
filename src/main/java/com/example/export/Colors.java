@@ -1,18 +1,137 @@
 package com.example.export;
 
 import java.awt.Color;
+import java.io.InputStream;
+import java.util.Locale;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.apache.poi.ss.usermodel.FontScheme;
 import org.apache.poi.xssf.model.ThemesTable;
 import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
-/** POI 색 → RGB (테마 색, 색조(tint), 사용자 팔레트 반영) */
+/** POI 색 → RGB (테마 색, 색조(tint), 사용자 팔레트 반영), 테마 글꼴 */
 final class Colors {
 
+    private static final String DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    /** 한국어 Excel 기본 테마의 한글 글꼴 */
+    static final String KOREAN_THEME_FONT = "맑은 고딕";
+
     private final ThemesTable theme;
+    /** 테마 글꼴(scheme=minor/major)을 실제로 그릴 글꼴. null이면 글꼴 이름 그대로 */
+    private final String minorFont;
+    private final String majorFont;
 
     Colors(XSSFWorkbook wb) {
-        this.theme = wb.getStylesSource().getTheme();
+        this(wb, Locale.KOREA);
+    }
+
+    /**
+     * @param locale Excel 표시 언어. 한국어 Excel은 테마 글꼴 셀을 테마의 한글(Hang) 글꼴로 그림
+     *               (글꼴 이름이 Calibri여도, 테마가 없어도 맑은 고딕 — Excel에서 확인)
+     */
+    Colors(XSSFWorkbook wb, Locale locale) {
+        ThemesTable t = null;
+        try {
+            t = wb.getStylesSource().getTheme();
+        } catch (RuntimeException e) {
+            t = null;
+        }
+        this.theme = t;
+        boolean korean = locale != null && "ko".equals(locale.getLanguage());
+        String[] fonts = themeFonts(t, korean);
+        this.minorFont = fonts[0];
+        this.majorFont = fonts[1];
+    }
+
+    /** 셀 글꼴 이름: 테마 글꼴이면 Excel이 실제로 쓰는 글꼴 */
+    String fontFamily(XSSFFont f) {
+        FontScheme sc = null;
+        try {
+            sc = f.getScheme();
+        } catch (RuntimeException e) {
+            sc = null;
+        }
+        if (sc == FontScheme.MINOR && minorFont != null) {
+            return minorFont;
+        }
+        if (sc == FontScheme.MAJOR && majorFont != null) {
+            return majorFont;
+        }
+        return f.getFontName();
+    }
+
+    /** {본문(minor), 제목(major)} 글꼴 */
+    private static String[] themeFonts(ThemesTable t, boolean korean) {
+        String[] out = {korean ? KOREAN_THEME_FONT : null, korean ? KOREAN_THEME_FONT : null};
+        if (t == null) {
+            return out;
+        }
+        try (InputStream in = t.getPackagePart().getInputStream()) {
+            Document d = parse(in);
+            String[] tags = {"minorFont", "majorFont"};
+            for (int i = 0; i < 2; i++) {
+                NodeList l = d.getElementsByTagNameNS(DML, tags[i]);
+                if (l.getLength() == 0) {
+                    continue;
+                }
+                Element e = (Element) l.item(0);
+                String f = korean ? scriptFont(e, "Hang") : null;
+                if (korean && isEmpty(f)) {
+                    f = typeface(e, "ea");
+                }
+                if (!korean) {
+                    f = typeface(e, "latin");
+                }
+                if (!isEmpty(f)) {
+                    out[i] = f;
+                }
+            }
+        } catch (Exception e) {
+            // 테마를 읽을 수 없으면 기본값
+        }
+        return out;
+    }
+
+    private static String scriptFont(Element parent, String script) {
+        NodeList l = parent.getElementsByTagNameNS(DML, "font");
+        for (int i = 0; i < l.getLength(); i++) {
+            Element e = (Element) l.item(i);
+            if (script.equals(e.getAttribute("script"))) {
+                return e.getAttribute("typeface");
+            }
+        }
+        return null;
+    }
+
+    private static String typeface(Element parent, String tag) {
+        NodeList l = parent.getElementsByTagNameNS(DML, tag);
+        return l.getLength() == 0 ? null : ((Element) l.item(0)).getAttribute("typeface");
+    }
+
+    private static boolean isEmpty(String s) {
+        return s == null || s.trim().isEmpty() || s.startsWith("+");
+    }
+
+    private static Document parse(InputStream in) throws Exception {
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        f.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        f.setXIncludeAware(false);
+        f.setExpandEntityReferences(false);
+        DocumentBuilder b = f.newDocumentBuilder();
+        b.setErrorHandler(null);
+        return b.parse(in);
     }
 
     /** 자동 색이거나 지정이 없으면 null */

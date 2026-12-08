@@ -162,6 +162,58 @@ public class ConversionOptions {
         this.documentTitle = documentTitle;
     }
 
+    // ------------------------------------------------------------------ HTML 변환
+
+    private Boolean htmlGridlines;
+    private boolean htmlRoundTripData = true;
+    private float htmlImageScale = 2f;
+    private long htmlMaxBytes = 100L << 20;
+
+    /** HTML → 엑셀 변환에서 받을 HTML 최대 크기 (바이트, 기본 100MB: 그림이 data URI로 들어 있어 xlsx보다 큼) */
+    public long getHtmlMaxBytes() {
+        return htmlMaxBytes;
+    }
+
+    public void setHtmlMaxBytes(long htmlMaxBytes) {
+        if (htmlMaxBytes < 1024) {
+            throw new IllegalArgumentException("htmlMaxBytes가 너무 작습니다.");
+        }
+        this.htmlMaxBytes = htmlMaxBytes;
+    }
+
+    /** HTML에 눈금선 표시. null(기본)이면 시트의 "눈금선 표시" 설정을 따름 */
+    public Boolean getHtmlGridlines() {
+        return htmlGridlines;
+    }
+
+    public void setHtmlGridlines(Boolean htmlGridlines) {
+        this.htmlGridlines = htmlGridlines;
+    }
+
+    /**
+     * HTML에 원래 값·수식·표시 형식·열 너비·인쇄 설정을 함께 저장해 HtmlToXlsxConverter로 원래 엑셀을 복원할 수 있게 함 (기본 true).
+     * 끄면 HTML이 조금 작아지지만 엑셀로 되돌릴 때 화면에 보이는 값(문자열)만 복원됩니다.
+     */
+    public boolean isHtmlRoundTripData() {
+        return htmlRoundTripData;
+    }
+
+    public void setHtmlRoundTripData(boolean htmlRoundTripData) {
+        this.htmlRoundTripData = htmlRoundTripData;
+    }
+
+    /** HTML에 그림으로 넣는 도형·차트의 해상도 배율 (1~4, 기본 2: 고해상도 화면에서도 선명) */
+    public float getHtmlImageScale() {
+        return htmlImageScale;
+    }
+
+    public void setHtmlImageScale(float htmlImageScale) {
+        if (htmlImageScale < 1 || htmlImageScale > 4) {
+            throw new IllegalArgumentException("htmlImageScale은 1~4 사이여야 합니다.");
+        }
+        this.htmlImageScale = htmlImageScale;
+    }
+
     public int getMaxConcurrent() {
         return maxConcurrent;
     }

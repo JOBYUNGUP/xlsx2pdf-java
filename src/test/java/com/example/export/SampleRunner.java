@@ -76,7 +76,8 @@ public class SampleRunner {
         File basic = new File(genDir, "basic.xlsx");
         writeBasicSample(basic);
         runner.expectSuccess(converter, basic, outDir);
-        for (File f : writeSecuritySamples(basic, genDir)) {
+        List<File> securitySamples = writeSecuritySamples(basic, genDir);
+        for (File f : securitySamples) {
             runner.expectBlocked(converter, f, outDir);
         }
 
@@ -99,6 +100,18 @@ public class SampleRunner {
         for (File f : security) {
             runner.expectBlocked(converter, f, new File(outDir, "security"));
         }
+
+        System.out.println();
+        System.out.println("== HTML 변환 (XlsxToHtmlConverter, HtmlToXlsxConverter) ==");
+        List<File> roundTrip = new ArrayList<File>();
+        roundTrip.add(basic);
+        roundTrip.addAll(HtmlCheck.existing(new File(outDir, "edited.xlsx")));
+        roundTrip.addAll(Arrays.asList(normal));
+        List<File> blocked = new ArrayList<File>(securitySamples);
+        blocked.addAll(Arrays.asList(security));
+        HtmlCheck html = HtmlCheck.run(roundTrip, blocked, converter, outDir);
+        runner.passed += html.passed();
+        runner.failures.addAll(html.failures());
 
         System.out.println();
         System.out.println("결과: 통과 " + runner.passed + "건, 실패 " + runner.failures.size() + "건");

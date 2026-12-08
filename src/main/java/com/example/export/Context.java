@@ -18,6 +18,10 @@ final class Context {
     final TextLayout layout;
     final float maxDigitWidth;
     final float defaultRowHeightPt;
+    /** 인쇄(600dpi)에서 열 너비 1자의 픽셀 수: 기본 글꼴 숫자 폭 × 인쇄 글꼴 크기(px) 반올림 (Excel 측정) */
+    final int printCharPx600;
+    /** 인쇄 행 높이 배율: 인쇄 기본 행 높이 / 화면 기본 행 높이 (Excel 측정) */
+    final float printRowFactor;
     final TextStyle defaultFont;
     final long deadline;
     long cellBudget;
@@ -43,7 +47,7 @@ final class Context {
         this.wb = wb;
         this.doc = doc;
         this.fonts = fonts;
-        this.colors = new Colors(wb);
+        this.colors = new Colors(wb, options.getLocale());
         this.styles = new Styles(wb, colors);
         this.values = new CellValues(wb, options.getLocale(), colors, report);
         this.layout = new TextLayout(fonts);
@@ -69,7 +73,23 @@ final class Context {
         }
         float mdw = Math.round(max * px);
         this.maxDigitWidth = mdw <= 0 ? 7 : mdw;
-        this.defaultRowHeightPt = SheetModel.rowPx(lineRatio * defaultFont.size);
+        // 기본 행 높이: 측정한 글꼴은 Excel 줄 간격, 그 밖은 글꼴 높이로 계산
+        this.defaultRowHeightPt = ExcelLineMetrics.known(defaultFont.family)
+                ? ExcelLineMetrics.pitchPt(defaultFont.family, defaultFont.size, defaultFont.bold, false)
+                : SheetModel.rowPx(lineRatio * defaultFont.size);
+        // 인쇄 격자: Excel은 인쇄할 때 열 너비·행 높이를 프린터 해상도의 글꼴 크기로 다시 계산함
+        int ppem600 = Math.round(defaultFont.size * 600f / 72f);
+        int charPx = Math.round((max > 0 ? max : 0.5f) * ppem600);
+        this.printCharPx600 = Math.max(1, charPx);
+        int p600 = ExcelLineMetrics.printDefaultRowPx600(defaultFont.family, defaultFont.size);
+        if (p600 <= 0) {
+            // 측정하지 않은 글꼴: 글꼴 높이(윗부분·아랫부분 각각 반올림) + 8px (Calibri·Arial 등에서 확인한 규칙)
+            float asc = chain.length == 0 ? 0.9f : chain[0].ascent;
+            float desc = chain.length == 0 ? 0.3f : chain[0].descent;
+            p600 = Math.round(asc * ppem600) + Math.round(desc * ppem600) + 8;
+        }
+        float screen600 = defaultRowHeightPt / 0.75f * 6.25f;
+        this.printRowFactor = screen600 > 0 ? p600 / screen600 : 1f;
     }
 
     void check() throws ConversionLimitException {

@@ -26,9 +26,22 @@ final class TextLayout {
         float width;
         float ascent;
         float descent;
+        /** Excel 셀의 줄 간격 (pt). 0이면 글꼴 높이 사용 */
+        float pitch;
 
+        /** 글꼴 기준 높이 (도형 글자, 머리글/바닥글) */
         float height() {
             return ascent + descent;
+        }
+
+        /** 셀 안에서 한 줄이 차지하는 높이 (Excel 줄 간격) */
+        float cellHeight() {
+            return pitch > 0 ? pitch : height();
+        }
+
+        /** 셀 줄 윗변에서 기준선까지 (글자 상자를 줄 간격 가운데에 둠) */
+        float cellAscent() {
+            return ascent + (cellHeight() - height()) / 2;
         }
     }
 
@@ -44,6 +57,34 @@ final class TextLayout {
 
     float width(String text, TextStyle s, float scale) {
         return DocFonts.width(chain(s), text) * s.size * scale;
+    }
+
+    /**
+     * 셀 1줄 높이 (pt): Excel에서 측정한 줄 간격. 측정하지 않은 글꼴은 글꼴 높이를 픽셀로 올림 + 2px
+     * (측정한 글꼴 대부분과 같은 규칙)
+     */
+    float cellLineHeight(TextStyle s, boolean hasHangul) {
+        if (s.family == null || ExcelLineMetrics.known(s.family)) {
+            return ExcelLineMetrics.pitchPt(s.family, s.size, s.bold, hasHangul);
+        }
+        float h = SheetModel.rowPx(lineHeight(s));
+        if (hasHangul && !ExcelLineMetrics.hangulFont(s.family)) {
+            h = Math.max(h, ExcelLineMetrics.pitchPt(ExcelLineMetrics.HANGUL_FALLBACK, s.size, s.bold, true));
+        }
+        return h;
+    }
+
+    /** 글자에 한글·한자·가나가 있는지 (한글 없는 글꼴은 맑은 고딕 줄 간격 적용) */
+    static boolean hasCjk(List<CellValues.Run> runs) {
+        for (CellValues.Run r : runs) {
+            String t = r.text;
+            for (int i = 0; i < t.length(); i++) {
+                if (isCjk(t.charAt(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** 1줄 높이 (pt): Windows 글꼴 높이(winAscent+winDescent) 기준 */
@@ -63,6 +104,9 @@ final class TextLayout {
         List<Line> lines = new ArrayList<Line>();
         Line line = new Line();
         lines.add(line);
+        boolean cjk = hasCjk(runs);
+        // 빈 줄과 줄바꿈만 있는 줄도 기본 글꼴 줄 간격
+        float basePitch = cellLineHeight(base, cjk) * scale;
 
         for (CellValues.Run run : runs) {
             TextStyle st = run.style == null ? base : merge(base, run.style);
@@ -124,6 +168,14 @@ final class TextLayout {
                 trimTrailingSpace(l);
             }
         }
+        // 줄 간격: 셀 글꼴과 줄 안 조각 글꼴 중 큰 값
+        for (Line l : lines) {
+            float p = basePitch;
+            for (Piece pc : l.pieces) {
+                p = Math.max(p, cellLineHeight(pc.style, cjk));
+            }
+            l.pitch = p;
+        }
         return lines;
     }
 
@@ -149,7 +201,8 @@ final class TextLayout {
 
     private static boolean sameStyle(TextStyle a, TextStyle b) {
         return eq(a.family, b.family) && a.size == b.size && a.bold == b.bold && a.italic == b.italic
-                && a.strike == b.strike && a.underline == b.underline && a.offset == b.offset && eq(a.color, b.color);
+                && a.strike == b.strike && a.underline == b.underline && a.offset == b.offset && eq(a.color, b.color)
+                && a.hidden == b.hidden;
     }
 
     private static boolean eq(Object a, Object b) {
@@ -181,6 +234,52 @@ final class TextLayout {
         float nw = DocFonts.width(last.chain, nt) * last.style.size;
         line.width -= last.width - nw;
         line.pieces.set(line.pieces.size() - 1, new Piece(nt, last.style, last.chain, nw));
+    }
+
+    /** 균등 분할의 단위: 한중일 글자는 한 글자씩, 그 밖은 공백으로 나눈 낱말 */
+    static final class Unit {
+        final String text;
+        final Piece piece;
+
+        Unit(String text, Piece piece) {
+            this.text = text;
+            this.piece = piece;
+        }
+    }
+
+    static List<Unit> units(Line line) {
+        List<Unit> out = new ArrayList<Unit>();
+        for (Piece p : line.pieces) {
+            String t = p.text;
+            int i = 0;
+            while (i < t.length()) {
+                int cp = t.codePointAt(i);
+                if (cp == ' ' || cp == '　') {
+                    i += Character.charCount(cp);
+                    continue;
+                }
+                if (isCjk(cp)) {
+                    int e = i + Character.charCount(cp);
+                    while (e < t.length() && isClosing(t.charAt(e))) {
+                        e++;
+                    }
+                    out.add(new Unit(t.substring(i, e), p));
+                    i = e;
+                    continue;
+                }
+                int e = i;
+                while (e < t.length()) {
+                    int c2 = t.codePointAt(e);
+                    if (c2 == ' ' || c2 == '　' || isCjk(c2)) {
+                        break;
+                    }
+                    e += Character.charCount(c2);
+                }
+                out.add(new Unit(t.substring(i, e), p));
+                i = e;
+            }
+        }
+        return out;
     }
 
     /** 다음 줄바꿈 가능 위치: 공백 뒤, 한중일 글자 앞뒤, 하이픈 뒤 */

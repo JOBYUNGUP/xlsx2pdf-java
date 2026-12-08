@@ -309,6 +309,14 @@ final class Canvas {
             fsize = size * 0.65f;
             shift = size * 0.14f;
         }
+        if (st.hidden) {
+            // 표시 형식의 여백: 자리만 차지
+            float w = 0;
+            for (DocFonts.Segment s : segs) {
+                w += s.width * fsize;
+            }
+            return w;
+        }
         Color color = st.color == null ? Color.BLACK : st.color;
         for (DocFonts.Segment s : segs) {
             cs.beginText();

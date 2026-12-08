@@ -19,13 +19,15 @@ final class TextStyle {
     /** 0 보통, 1 위첨자, 2 아래첨자 */
     int offset;
     Color color;
+    /** 폭만 차지하고 그리지 않음 (표시 형식의 여백 _x) */
+    boolean hidden;
 
     static TextStyle of(XSSFFont f, Colors colors) {
         TextStyle s = new TextStyle();
         if (f == null) {
             return s;
         }
-        s.family = f.getFontName();
+        s.family = colors == null ? f.getFontName() : colors.fontFamily(f);
         s.size = f.getFontHeight() / 20f;
         if (s.size <= 0) {
             s.size = 11;
@@ -96,6 +98,7 @@ final class TextStyle {
         s.underline = underline;
         s.offset = offset;
         s.color = color;
+        s.hidden = hidden;
         return s;
     }
 }

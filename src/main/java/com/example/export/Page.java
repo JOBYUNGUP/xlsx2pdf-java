@@ -3,6 +3,7 @@ package com.example.export;
 import java.awt.Color;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -640,7 +641,7 @@ final class Page {
         float clipW = w;
         HorizontalAlignment ha = effectiveAlign(l, c);
         if (c.kind == CellValues.Kind.TEXT && !l.wrap && !l.shrink && l.rotation == 0 && ha != HorizontalAlignment.FILL
-                && ha != HorizontalAlignment.JUSTIFY && ha != HorizontalAlignment.DISTRIBUTED) {
+                && ha != HorizontalAlignment.JUSTIFY && ha != HorizontalAlignment.DISTRIBUTED && !c.hasFill()) {
             float need = textWidth(c, l) + 2 * PAD * s + indent(l);
             if (ha == HorizontalAlignment.CENTER_SELECTION) {
                 int j2 = j;
@@ -719,13 +720,33 @@ final class Page {
         }
     }
 
+    /**
+     * 회전한 글자의 일반 맞춤 (Excel 측정): 1~89도 왼쪽, 90도 오른쪽, -1~-89도 오른쪽, -90도 왼쪽, 세로 쓰기 가운데.
+     * POI 회전 값: 1~90 위로, 91~180은 아래로 1~90도
+     */
+    static HorizontalAlignment rotatedAlign(CellLook l, HorizontalAlignment ha) {
+        if (l.rotation == 0 || l.h != HorizontalAlignment.GENERAL) {
+            return ha;
+        }
+        if (l.rotation == 255) {
+            return HorizontalAlignment.CENTER;
+        }
+        if (l.rotation < 90) {
+            return HorizontalAlignment.LEFT;
+        }
+        if (l.rotation == 90 || l.rotation < 180) {
+            return HorizontalAlignment.RIGHT;
+        }
+        return HorizontalAlignment.LEFT;
+    }
+
     private float indent(CellLook l) {
         return l.indent * m.mdw * 1.286f * 0.75f * s;
     }
 
     private float textWidth(CellValues.Content c, CellLook l) {
         float w = 0;
-        for (CellValues.Run r : c.runs) {
+        for (CellValues.Run r : c.displayRuns(l.font)) {
             TextStyle st = r.style == null ? l.font : TextLayout.merge(l.font, r.style);
             w += ctx.layout.width(r.text, st, s);
         }
@@ -738,21 +759,16 @@ final class Page {
     private void drawContent(Canvas g, CellLook l, CellValues.Content c0, float x, float y, float w, float h, float cx,
             float cy, float cw, float ch) throws IOException {
         CellValues.Content c = c0;
+        // 조건부 서식의 표시 형식
+        if (l.numberFormat != null && c.kind == CellValues.Kind.NUMBER) {
+            c = ctx.values.formatted(c.number, l.numberFormat);
+        }
         TextStyle font = l.font;
         if (c.formatColor != null && !l.cfFontColor) {
             font = font.copy();
             font.color = c.formatColor;
         }
-        // 조건부 서식의 표시 형식
-        if (l.numberFormat != null && c.kind == CellValues.Kind.NUMBER) {
-            CellValues.Content n = new CellValues.Content();
-            n.kind = CellValues.Kind.NUMBER;
-            n.number = c.number;
-            n.format = l.numberFormat;
-            n.runs.add(new CellValues.Run(ctx.values.formatNumber(c.number, l.numberFormatIndex, l.numberFormat), null));
-            c = n;
-        }
-        HorizontalAlignment ha = effectiveAlign(l, c);
+        HorizontalAlignment ha = rotatedAlign(l, effectiveAlign(l, c));
         float pad = PAD * s;
         float iconSize = 0;
         if (l.icon != null) {
@@ -777,15 +793,23 @@ final class Page {
             innerW = Math.max(0, w - 2 * pad - ind - iconSize);
         }
 
-        List<CellValues.Run> runs = c.runs;
+        List<CellValues.Run> runs = c.displayRuns(font);
         float scale = s;
+        // 채움 문자(*x): 셀 너비만큼 반복 (줄바꿈·축소·회전·특수 맞춤에서는 쓰지 않음)
+        boolean fill = c.hasFill() && !l.wrap && !l.shrink && l.rotation == 0 && ha != HorizontalAlignment.FILL
+                && ha != HorizontalAlignment.JUSTIFY && ha != HorizontalAlignment.DISTRIBUTED;
 
         // 숫자가 칸보다 넓으면: 일반 형식은 자릿수 줄이기, 그 외는 ###
-        if (c.kind == CellValues.Kind.NUMBER && l.rotation == 0 && !l.shrink) {
-            float tw = DocFonts.width(ctx.layout.chain(font), c.text()) * font.size * s;
-            if (tw > innerW + 0.5f) {
+        if (c.kind == CellValues.Kind.NUMBER && (c.hashes || (l.rotation == 0 && !l.shrink))) {
+            float tw = 0;
+            for (CellValues.Run r : runs) {
+                tw += ctx.layout.width(r.text, r.style == null ? font : TextLayout.merge(font, r.style), s);
+            }
+            // Excel은 화면 픽셀 너비(힌팅)로 판단해 정확히 같게 할 수 없음: 셀 전체 너비 + 1.5px까지는 숫자를 보여 줌
+            if (c.hashes || tw > w - ind - iconSize + 1.125f * s) {
+                fill = false;
                 String fitted = null;
-                if (c.general) {
+                if (c.general && !c.hashes) {
                     float digit = DocFonts.width(ctx.layout.chain(font), "0") * font.size * s;
                     fitted = CellValues.fitGeneral(c.number, (int) Math.floor(innerW / Math.max(0.1f, digit)));
                 }
@@ -808,6 +832,10 @@ final class Page {
         try {
             if (l.rotation != 0) {
                 rotated(g, l, font, runs, x, y, w, h, ha);
+                return;
+            }
+            if (fill) {
+                drawWithFill(g, l, c, font, innerX, y, innerW, h);
                 return;
             }
             if (ha == HorizontalAlignment.FILL) {
@@ -840,9 +868,10 @@ final class Page {
             List<TextLayout.Line> lines = ctx.layout.layout(runs, font, wrap ? Math.max(1, innerW / s) : 0, scale / s);
             float blockH = 0;
             for (TextLayout.Line ln : lines) {
-                blockH += ln.height() * s;
+                blockH += ln.cellHeight() * s;
             }
-            float ty = vAlignTop(l.v, y, h, blockH);
+            // 여러 줄이 셀보다 높으면 Excel은 세로 맞춤과 관계없이 윗줄부터 보여 줌 (화면·PDF 확인)
+            float ty = lines.size() > 1 && blockH > h - 2 * VPAD * s ? y + VPAD * s : vAlignTop(l.v, y, h, blockH);
             for (int k = 0; k < lines.size(); k++) {
                 TextLayout.Line ln = lines.get(k);
                 float lw = ln.width * s;
@@ -857,8 +886,10 @@ final class Page {
                 } else {
                     lx = innerX;
                 }
-                float base = ty + ln.ascent * s;
-                if (justify) {
+                float base = ty + ln.cellAscent() * s;
+                if (ha == HorizontalAlignment.DISTRIBUTED) {
+                    drawDistributed(g, ln, innerX, base, innerW);
+                } else if (justify) {
                     drawJustified(g, ln, innerX, base, innerW);
                 } else {
                     float px = lx;
@@ -866,10 +897,83 @@ final class Page {
                         px += g.text(DocFonts.segments(p.chain, p.text), px, base, p.style, p.style.size * s);
                     }
                 }
-                ty += ln.height() * s;
+                ty += ln.cellHeight() * s;
             }
         } finally {
             g.restore();
+        }
+    }
+
+    /** 채움 문자가 있는 표시 형식: 앞 부분은 왼쪽, 뒤 부분은 오른쪽 끝, 사이를 채움 문자로 */
+    private void drawWithFill(Canvas g, CellLook l, CellValues.Content c, TextStyle font, float innerX, float y,
+            float innerW, float h) throws IOException {
+        List<CellValues.Run> before = new ArrayList<CellValues.Run>(c.beforeFill(font));
+        List<CellValues.Run> after = c.afterFill(font);
+        float wb = runsWidth(before, font);
+        float wa = runsWidth(after, font);
+        float wf = ctx.layout.width(String.valueOf(c.fillChar), font, s);
+        if (wf > 0) {
+            int n = (int) Math.floor((innerW - wb - wa) / wf + 0.001f);
+            if (n > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < n && k < 32767; k++) {
+                    sb.append(c.fillChar);
+                }
+                before.add(new CellValues.Run(sb.toString(), null));
+            }
+        }
+        List<TextLayout.Line> lb = ctx.layout.layout(before, font, 0, 1f);
+        List<TextLayout.Line> la = ctx.layout.layout(after, font, 0, 1f);
+        float lh = 0;
+        float asc = 0;
+        for (List<TextLayout.Line> ls : Arrays.asList(lb, la)) {
+            for (TextLayout.Line ln : ls) {
+                lh = Math.max(lh, ln.cellHeight() * s);
+                asc = Math.max(asc, ln.cellAscent() * s);
+            }
+        }
+        float base = vAlignTop(l.v, y, h, lh) + asc;
+        float px = innerX;
+        for (TextLayout.Line ln : lb) {
+            for (TextLayout.Piece p : ln.pieces) {
+                px += g.text(DocFonts.segments(p.chain, p.text), px, base, p.style, p.style.size * s);
+            }
+        }
+        px = innerX + innerW - wa;
+        for (TextLayout.Line ln : la) {
+            for (TextLayout.Piece p : ln.pieces) {
+                px += g.text(DocFonts.segments(p.chain, p.text), px, base, p.style, p.style.size * s);
+            }
+        }
+    }
+
+    private float runsWidth(List<CellValues.Run> runs, TextStyle font) {
+        float w = 0;
+        for (CellValues.Run r : runs) {
+            w += ctx.layout.width(r.text, r.style == null ? font : TextLayout.merge(font, r.style), s);
+        }
+        return w;
+    }
+
+    /** 균등 분할: 단위(한글 글자, 영문 낱말) 사이를 같은 간격으로 칸 전체에 (한 단위면 가운데). 마지막 줄도 같음 */
+    private void drawDistributed(Canvas g, TextLayout.Line ln, float x, float base, float width) throws IOException {
+        List<TextLayout.Unit> us = TextLayout.units(ln);
+        if (us.isEmpty()) {
+            return;
+        }
+        float[] ws = new float[us.size()];
+        float total = 0;
+        for (int i = 0; i < us.size(); i++) {
+            TextLayout.Piece p = us.get(i).piece;
+            ws[i] = DocFonts.width(p.chain, us.get(i).text) * p.style.size * s;
+            total += ws[i];
+        }
+        float gap = us.size() > 1 ? Math.max(0, (width - total) / (us.size() - 1)) : 0;
+        float px = us.size() > 1 ? x : x + (width - total) / 2;
+        for (int i = 0; i < us.size(); i++) {
+            TextLayout.Piece p = us.get(i).piece;
+            g.text(DocFonts.segments(p.chain, us.get(i).text), px, base, p.style, p.style.size * s);
+            px += ws[i] + gap;
         }
     }
 

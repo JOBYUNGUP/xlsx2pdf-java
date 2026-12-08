@@ -31,6 +31,10 @@ final class SheetModel {
     final float mdw; // 기본 글꼴의 최대 숫자 폭 (px)
 
     private final float[] colWidth = new float[MAX_COL + 1];
+    /** 화면 열 너비 (자동 행 높이 계산용, 인쇄 모드에서도 Excel은 화면 기준으로 계산) */
+    private final float[] screenColWidth;
+    /** 인쇄 모드: Excel 인쇄처럼 열 너비·행 높이를 프린터 기준으로 다시 계산 */
+    final boolean print;
     private float[] colStart; // 누적
     private final Map<Integer, Float> rowHeight = new HashMap<Integer, Float>();
     private float[] rowStart = new float[0];
@@ -41,7 +45,12 @@ final class SheetModel {
     private final List<CellRangeAddress> largeMerged = new ArrayList<CellRangeAddress>();
 
     SheetModel(XSSFSheet sheet, Context ctx) {
+        this(sheet, ctx, false);
+    }
+
+    SheetModel(XSSFSheet sheet, Context ctx, boolean print) {
         this.sheet = sheet;
+        this.print = print;
         this.ctx = ctx;
         this.tables = new TableStyles(sheet, ctx.styles, ctx.report);
         this.condFormats = new CondFormats(sheet, ctx.values, ctx.styles, ctx.report);
@@ -57,15 +66,29 @@ final class SheetModel {
             float px = base * mdw + 5;
             defaultWidthPx = (float) (Math.ceil(px / 8) * 8);
         }
-        Arrays.fill(colWidth, defaultWidthPx * PX);
+        // 기본 열 너비(저장 단위 문자 수, 여백 포함): 화면 픽셀 / 최대 숫자 폭
+        double defaultChars = defaultWidthPx / mdw;
+        if (fmt != null && fmt.isSetDefaultColWidth()) {
+            defaultChars = fmt.getDefaultColWidth();
+        }
+        screenColWidth = print ? new float[MAX_COL + 1] : colWidth;
+        Arrays.fill(screenColWidth, defaultWidthPx * PX);
+        if (print) {
+            Arrays.fill(colWidth, printWidth(defaultChars));
+        }
         for (org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCols cols : sheet.getCTWorksheet().getColsArray()) {
             for (CTCol col : cols.getColArray()) {
                 int min = (int) Math.max(1, col.getMin()) - 1;
                 int max = (int) Math.min(MAX_COL + 1, col.getMax()) - 1;
                 float w = col.getHidden() ? 0
                         : col.isSetWidth() ? widthToPx(col.getWidth()) * PX : defaultWidthPx * PX;
+                float pw = col.getHidden() ? 0
+                        : printWidth(col.isSetWidth() ? col.getWidth() : defaultChars);
                 for (int c = min; c <= max; c++) {
-                    colWidth[c] = w;
+                    screenColWidth[c] = w;
+                    if (print) {
+                        colWidth[c] = pw;
+                    }
                 }
             }
         }
@@ -89,6 +112,19 @@ final class SheetModel {
                 }
             }
         }
+    }
+
+    /** 인쇄 열 너비 (pt): 문자 수 × 인쇄 1자 픽셀(600dpi) */
+    private float printWidth(double chars) {
+        if (chars <= 0) {
+            return 0;
+        }
+        return Math.round(chars * ctx.printCharPx600) * 72f / 600f;
+    }
+
+    /** 화면 열 너비 (pt) */
+    float screenColWidth(int c) {
+        return c < 0 || c > MAX_COL ? 0 : screenColWidth[c];
     }
 
     /** Excel 열 너비(문자 수) → 픽셀 */
@@ -126,6 +162,10 @@ final class SheetModel {
             return h;
         }
         float v = computeRowHeight(r);
+        if (print && v > 0) {
+            // 인쇄 행 높이: 화면 높이 × (인쇄 기본 행 / 화면 기본 행), 600dpi 픽셀 단위로 버림 (Excel 측정)
+            v = (float) Math.floor(v * 600f / 72f * ctx.printRowFactor + 1e-3) * 72f / 600f;
+        }
         rowHeight.put(r, v);
         return v;
     }
@@ -165,33 +205,34 @@ final class SheetModel {
                 continue;
             }
             CellLook look = ctx.styles.base(cell.getCellStyle());
-            float lh = ctx.layout.lineHeight(look.font);
-            float need = rowPx(lh);
-            if (cell.getCellType() != CellType.BLANK && look.wrap && look.rotation == 0) {
-                CellValues.Content content = ctx.values.content(cell);
-                float width = colWidth(c) - 2 * Page.PAD - look.indent * 9 * PX;
+            boolean blank = cell.getCellType() == CellType.BLANK;
+            CellValues.Content content = blank ? null : ctx.values.content(cell);
+            boolean cjk = content != null && TextLayout.hasCjk(content.runs);
+            // Excel 자동 맞춤 행 높이 = 줄 수 × 줄 간격 (측정값)
+            float lh = ctx.layout.cellLineHeight(look.font, cjk);
+            float need = lh;
+            if (!blank && look.wrap && look.rotation == 0) {
+                float width = screenColWidth(c) - 2 * Page.PAD - look.indent * 9 * PX;
                 List<TextLayout.Line> lines = ctx.layout.layout(content.runs, look.font, Math.max(1, width), 1f);
                 float total = 0;
                 for (TextLayout.Line l : lines) {
-                    total += l.height();
+                    total += l.cellHeight();
                 }
-                need = Math.max(need, rowPx(total));
-            } else if (cell.getCellType() != CellType.BLANK && look.rotation != 0) {
-                CellValues.Content content = ctx.values.content(cell);
+                need = Math.max(need, total);
+            } else if (!blank && look.rotation != 0) {
                 float w = ctx.layout.width(content.text(), look.font, 1f);
+                float fh = ctx.layout.lineHeight(look.font);
                 if (look.rotation == 255) {
-                    need = Math.max(need, rowPx(lh * content.text().length()));
+                    need = Math.max(need, rowPx(fh * content.text().length()));
                 } else {
                     double a = Math.toRadians(look.rotation > 90 ? look.rotation - 90 : look.rotation);
-                    need = Math.max(need, rowPx((float) (w * Math.sin(a) + lh * Math.cos(a))));
+                    need = Math.max(need, rowPx((float) (w * Math.sin(a) + fh * Math.cos(a))));
                 }
-            }
-            if (cell.getCellType() != CellType.BLANK) {
+            } else if (!blank) {
                 // 서식 있는 텍스트의 큰 글꼴
-                CellValues.Content content = ctx.values.content(cell);
                 for (CellValues.Run run : content.runs) {
                     if (run.style != null) {
-                        need = Math.max(need, rowPx(ctx.layout.lineHeight(TextLayout.merge(look.font, run.style))));
+                        need = Math.max(need, ctx.layout.cellLineHeight(TextLayout.merge(look.font, run.style), cjk));
                     }
                 }
             }

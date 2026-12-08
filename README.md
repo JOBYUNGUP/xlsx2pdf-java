@@ -27,6 +27,9 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 | `ConversionLimitException` | ○ | 쪽·셀·시간 제한 초과 예외 (`XlsxSecurityException` 하위) |
 | `XlsxEditor` | ○ | xlsx 열기·편집(값·수식·그림·서식·병합) 후 xlsx/PDF로 저장 (5.3 참고) |
 | `CellFormat` | ○ | `XlsxEditor`에 적용할 셀 서식 |
+| `XlsxToHtmlConverter` | ○ | xlsx → HTML (Excel 화면 모양, 셀 서식은 CSS 클래스) (5.4 참고) |
+| `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
+| `HtmlSheetWriter`, `HtmlXlsxBuilder`, `HtmlDom`, `HtmlCss`, `HtmlCellText`, `HtmlTables`, `Html` | | HTML 출력, HTML 해석·엑셀 생성 |
 | `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
 | `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
 | `CellValues`, `TextLayout`, `TextStyle` | | 값 표시 형식, 줄바꿈, 글자 서식 |
@@ -149,6 +152,10 @@ POI는 시트 XML 전체를 메모리에 올립니다. 동시 변환 2건 기준
 | `maxImages` / `maxImagePixels` | `500` / `40,000,000` | 그림 수, 그림 1개 화소 수 상한 |
 | `vectorImageTimeoutMillis` | `10000` | EMF/WMF 그림 1개 처리 제한 시간 |
 | `sanitizer` | 기본 검사기 | 업로드 크기 제한 등을 바꿀 때 지정 (5.1 참고) |
+| `htmlGridlines` | 시트 설정 따름 | HTML에 눈금선 표시 (`null`이면 시트의 "눈금선 표시" 설정) |
+| `htmlRoundTripData` | `true` | HTML에 원래 값·수식·형식·인쇄 설정을 넣어 엑셀로 복원할 수 있게 함 |
+| `htmlImageScale` | `2` | HTML에 그림으로 넣는 도형·차트 해상도 배율 (1~4) |
+| `htmlMaxBytes` | `100MB` | HTML → xlsx 변환에서 받을 HTML 최대 크기 |
 
 ---
 
@@ -281,6 +288,32 @@ try (XlsxEditor ed = XlsxEditor.open(new File("견적서_양식.xlsx"))) {   // 
 
 ---
 
+### 5.4 HTML 변환 (`XlsxToHtmlConverter`, `HtmlToXlsxConverter`)
+
+```java
+XlsxToPdfConverter pdf = new XlsxToPdfConverter(options);       // 글꼴·제한·동시 실행 수를 함께 씀
+XlsxToHtmlConverter toHtml = new XlsxToHtmlConverter(pdf);       // 싱글톤으로 사용
+HtmlToXlsxConverter toXlsx = new HtmlToXlsxConverter(pdf);
+
+toHtml.convert(new File("견적서.xlsx"), new File("견적서.html"));  // xlsx → HTML (보안 검사 후)
+toXlsx.convert(new File("견적서.html"), new File("견적서2.xlsx")); // HTML → xlsx
+```
+
+**xlsx → HTML**
+- Excel 화면(시트 격자)과 같은 모양: 열 너비·행 높이·병합·글꼴·채우기·테두리·맞춤·회전·표시 형식·조건부 서식 색·표 스타일·하이퍼링크
+- 셀 서식은 CSS 클래스로 묶고 같은 서식은 한 번만 정의해 용량을 줄입니다. 그림·도형·차트는 data URI 그림으로 넣어 HTML 파일 하나로 완결됩니다.
+- 숨긴 시트·행·열은 출력하지 않습니다. 인쇄 설정은 화면에 보이지 않고 복원용 속성으로만 들어갑니다.
+
+**HTML → xlsx**
+- 이 모듈이 만든 HTML(`<meta name="generator" content="xlsx2html">`): 시트 이름·셀 위치·원래 값·수식·표시 형식(기본 형식 번호 포함)·열 너비·행 높이·병합·그림·인쇄 설정을 복원합니다.
+- 일반 HTML: 바깥쪽 표 하나가 시트 하나가 됩니다 (`caption`은 첫 행, `thead` 먼저·`tfoot` 마지막). `rowspan`/`colspan`, 스타일시트·`style`·옛 속성(`bgcolor`, `align`, `border` 등)의 글꼴·색·채우기·테두리·맞춤, `br`·블록 줄바꿈, `http`/`https`/`mailto` 링크, data URI 그림(PNG·JPEG·GIF)을 옮깁니다. 숫자·`1,000`·백분율·`yyyy-mm-dd` 날짜·`TRUE`/`FALSE`는 값으로 바꾸고 `0012`처럼 앞자리 0이 있는 글자는 글자로 둡니다. 표가 없으면 보이는 글자를 줄마다 A열에 넣습니다.
+- 문자 인코딩: BOM → `meta charset` → UTF-8 순서로 판단하고, UTF-8이 아니면 MS949(EUC-KR)로 읽습니다.
+- 외부 파일·네트워크는 읽지 않습니다 (외부 스타일시트·외부 그림 주소는 무시하고 경고). `javascript:`·`file:` 링크는 넣지 않습니다.
+- 위험한 함수(`WEBSERVICE` 등)나 외부 참조가 든 수식은 값만 가져옵니다. 인쇄 설정 XML은 DOCTYPE을 거부하고 스키마 검사를 통과한 것만 씁니다.
+- 만든 xlsx도 `XlsxSanitizer` 검사를 통과해야 내보냅니다. HTML 크기(`htmlMaxBytes`)·요소 수·중첩 깊이(512단계)·셀 수·시간 제한을 넘으면 `ConversionLimitException`/`XlsxSecurityException`.
+
+**왕복(xlsx → HTML → xlsx)에서 돌아오지 않는 것**: 숨긴 행·열의 내용, 숨긴 시트, 조건부 서식 규칙(그 시점의 색만 고정 서식으로)·데이터 막대·아이콘, 차트·도형(그림으로 바뀜), 메모, 데이터 유효성, 정의된 이름(인쇄 영역·제목 제외).
+
 ## 6. 지원 범위
 
 ### 6.1 인쇄 설정
@@ -389,6 +422,8 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 | 계산값이 없는 수식(프로그램 생성 파일), 다른 프로그램이 저장한 파일 | 정상 |
 | 2만 행 × 8열 | 445쪽, 약 5초, 힙 약 280MB |
 | 보안 샘플 16종 (외부 그림, 위험 하이퍼링크, WEBSERVICE, 매크로, xlsm, 외부 연결, 외부 참조 수식 3종, XXE, 경로 조작, m3u8, 400MB zip bomb, ZIP 아닌 파일, 외부 SVG) | 모두 거부 또는 무력화 |
+| xlsx → HTML → xlsx 왕복 (표시 형식 시험 파일 1만 셀·264쪽, 서식 종합 샘플 등 8종) | 셀 값·수식·형식·열 너비 일치, Excel이 보여 주는 글자 9,933칸 모두 일치, PDF 쪽 단위 동일 (조건부 서식 막대·아이콘, 차트·도형 테두리 제외) |
+| 위험한 HTML (깊은 중첩, 300만 행, 100MB 초과, DOCTYPE 외부 개체, 위험 수식, `javascript:` 링크, 외부 그림, 깨진 태그, 임의 바이트) | 거부 또는 무력화, 만든 xlsx는 Excel에서 복구 없이 열림 |
 
 구현은 했지만 샘플로 확인하지 못한 기능: 도형 그룹, 그림 회전·자르기, Excel 2010 데이터 막대의 음수 축, x14 전용 아이콘 집합(별·삼각형·상자), WMF.
 
@@ -412,8 +447,11 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 | 자동 생성 보안 샘플 7종 (ZIP 아닌 파일, XXE, WEBSERVICE, 외부 참조 수식, 경로 조작, 매크로, file:// 링크) | 거부 또는 무력화 |
 | `samples\*.xlsx` | 변환 성공 |
 | `samples\security\*.xlsx` | 거부(`XlsxSecurityException`) 또는 무력화(제거 항목 기록) |
+| 편집기(`XlsxEditor`) 확인 | 값·서식·병합·그림 반영, 위험 입력 거부 |
+| HTML 왕복 (기본 샘플, 편집 결과, `samples\*.xlsx`) | 보이는 셀의 값·수식·형식·병합·열 너비, PDF 쪽 수가 원본과 같음 |
+| 일반 HTML 표, 위험한 HTML, 보안 샘플의 HTML 변환 | 값 추정·병합·링크 정상, 위험 요소 거부 또는 무력화 |
 
-- 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에 저장됩니다.
+- 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에, HTML 확인 결과는 `target\sample-output\html`에 저장됩니다.
 - 파일마다 `[통과]`/`[실패]`와 쪽 수·처리 시간·제거 항목·경고를 출력하고, 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
 - 실행기(`src/test/java/com/example/export/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
 - 변환 결과를 같은 xlsx의 Excel "PDF로 저장" 결과와 나란히 비교하세요. 고객 자료가 담긴 샘플은 커밋하지 마세요.
