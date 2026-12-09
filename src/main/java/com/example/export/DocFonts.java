@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.fontbox.ttf.CmapLookup;
+import org.apache.fontbox.ttf.KerningSubtable;
+import org.apache.fontbox.ttf.KerningTable;
 import org.apache.fontbox.ttf.OS2WindowsMetricsTable;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeCollection;
@@ -26,10 +28,22 @@ final class DocFonts implements Closeable {
         final boolean syntheticItalic;
         final float ascent;   // 1pt 기준
         final float descent;  // 1pt 기준 (양수)
+        /** Word 한 줄 높이 (1pt 기준): 라틴은 win 높이 + hhea 줄 간격 보정, 한·중·일 글꼴은 win 높이 × 1.3 */
+        final float wordLine;
+        /** Word 한 줄에서 기준선 위 높이 (1pt 기준) */
+        final float wordAbove;
+        /** 한·중·일 문자 집합을 가진 글꼴 (OS/2 코드 페이지) */
+        final boolean eastAsian;
         private final TrueTypeFont ttf;
         private final CmapLookup cmap;
         private final float unitsPerEm;
         private final Map<Integer, Float> widths = new HashMap<Integer, Float>();
+        /** 밑줄 위쪽 가장자리의 기준선 아래 거리, 두께 (1pt 기준, post 표) */
+        final float underlineTop;
+        final float underlineThickness;
+        /** 취소선 위쪽 가장자리의 기준선 위 거리, 두께 (1pt 기준, OS/2 표) */
+        final float strikeTop;
+        final float strikeThickness;
 
         Font(PDType0Font pdf, TrueTypeFont ttf, boolean syntheticBold, boolean syntheticItalic) throws IOException {
             this.pdf = pdf;
@@ -50,10 +64,84 @@ final class DocFonts implements Closeable {
             }
             this.ascent = a / unitsPerEm;
             this.descent = d / unitsPerEm;
+            // Word 줄 높이 (Word "PDF로 저장" 결과로 측정: 맑은 고딕 10pt 17.28, Calibri 11pt 13.43, Arial 10pt 11.5)
+            boolean ea = false;
+            if (os2 != null) {
+                long cp = os2.getCodePageRange1();
+                ea = (cp & ((1L << 17) | (1L << 18) | (1L << 19) | (1L << 20) | (1L << 21))) != 0;
+            }
+            this.eastAsian = ea;
+            float sum = a + d;
+            float line;
+            float above;
+            if (ea) {
+                line = sum * 1.3f;
+                above = a + (line - sum) / 2;
+            } else {
+                float ha = ttf.getHorizontalHeader().getAscender();
+                float hd = Math.abs(ttf.getHorizontalHeader().getDescender());
+                float gap = Math.max(0, ttf.getHorizontalHeader().getLineGap());
+                float extra = Math.max(0, gap - (sum - (ha + hd)));
+                line = sum + extra;
+                above = a + extra;
+            }
+            this.wordLine = line / unitsPerEm;
+            this.wordAbove = above / unitsPerEm;
+            // Word 는 밑줄·취소선을 글꼴 표 값대로 그림 (Arial 20pt 밑줄 위 2.14pt·두께 1.44pt 측정)
+            float ut = 0.1f;
+            float uh = 0.05f;
+            try {
+                org.apache.fontbox.ttf.PostScriptTable post = ttf.getPostScript();
+                if (post != null && post.getUnderlineThickness() > 0) {
+                    ut = -post.getUnderlinePosition() / (float) unitsPerEm;
+                    uh = post.getUnderlineThickness() / (float) unitsPerEm;
+                }
+            } catch (IOException | RuntimeException e) {
+                // 기본값
+            }
+            float st = 0.26f;
+            float sh = uh;
+            if (os2 != null && os2.getStrikeoutSize() > 0) {
+                st = os2.getStrikeoutPosition() / (float) unitsPerEm;
+                sh = os2.getStrikeoutSize() / (float) unitsPerEm;
+            }
+            this.underlineTop = Math.max(-0.2f, Math.min(0.6f, ut));
+            this.underlineThickness = Math.max(0.01f, Math.min(0.3f, uh));
+            this.strikeTop = Math.max(0f, Math.min(0.9f, st));
+            this.strikeThickness = Math.max(0.01f, Math.min(0.3f, sh));
         }
 
         boolean has(int codePoint) {
             return cmap != null && cmap.getGlyphId(codePoint) > 0;
+        }
+
+        private KerningSubtable kernTable;
+        private boolean kernLoaded;
+
+        /** 1pt 기준 글자 쌍 간격 조정 (kern 표, 없으면 0) */
+        float kern(int left, int right) {
+            if (!kernLoaded) {
+                kernLoaded = true;
+                try {
+                    KerningTable k = ttf.getKerning();
+                    kernTable = k == null ? null : k.getHorizontalKerningSubtable();
+                } catch (IOException | RuntimeException e) {
+                    kernTable = null;
+                }
+            }
+            if (kernTable == null || cmap == null) {
+                return 0;
+            }
+            int a = cmap.getGlyphId(left);
+            int b = cmap.getGlyphId(right);
+            if (a <= 0 || b <= 0) {
+                return 0;
+            }
+            try {
+                return kernTable.getKerning(a, b) / unitsPerEm;
+            } catch (RuntimeException e) {
+                return 0;
+            }
         }
 
         /** 1pt 기준 폭 */

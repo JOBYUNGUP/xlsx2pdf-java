@@ -30,6 +30,9 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 | `XlsxToHtmlConverter` | ○ | xlsx → HTML (Excel 화면 모양, 셀 서식은 CSS 클래스) (5.4 참고) |
 | `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
 | `PptxConverter` | ○ | PowerPoint(pptx) → PDF·HTML (슬라이드 하나 = PDF 한 쪽 / HTML의 SVG 하나) (5.5 참고) |
+| `DocxConverter` | ○ | Word(docx) → PDF·HTML (Word 쪽 나누기 그대로, HTML은 쪽마다 SVG 하나) (5.6 참고) |
+| `DocxReader`, `DocxModel`, `DocxStyles`, `DocxProps`, `DocxNumbering`, `DocxXml` | | docx 읽기 (스타일 상속, 번호 매기기, 표·글상자·그림·도형·각주·미주·머리글/바닥글) |
+| `DocxLayout`, `DocxPaint` | | Word 규칙으로 줄·쪽 배치 (줄 높이, 간격, 표 행 나눔, 떠 있는 개체 배치, 구역·단) 후 그리기 |
 | `SlideRenderer`, `SlideText`, `SlideTable`, `SlidePaint`, `SlideDiagram` | | 슬라이드 그리기 (POI 그리기 + PowerPoint 글자 배치·색·그라데이션·표·SmartArt 보정) |
 | `VectorGraphics2D`, `PdfGraphics2D`, `SvgGraphics2D`, `GraphicsCanvas` | | Graphics2D → PDF/SVG 벡터 출력, 슬라이드 안 차트 |
 | `HtmlSheetWriter`, `HtmlXlsxBuilder`, `HtmlDom`, `HtmlCss`, `HtmlCellText`, `HtmlTables`, `Html` | | HTML 출력, HTML 해석·엑셀 생성 |
@@ -336,6 +339,28 @@ ppt.toPdf(inputStream, outputStream);                                           
 - HTML: 파일 하나로 완결(그림은 data URI), 외부 주소를 읽지 않고 스크립트가 없습니다. 글자는 SVG 글자(`textLength`로 폭을 맞춰 브라우저 글꼴이 달라도 줄 배치 유지), 글꼴 조합은 CSS 클래스로 묶어 용량을 줄입니다. 인쇄하면 슬라이드마다 한 쪽.
 - 설정: `maxPages`(슬라이드 수), `timeoutSeconds`, `maxImages`, `maxImagePixels`, `renderCharts`, `renderVectorImages`, `hyperlinks`, `fontSubstitutes`, `documentTitle`이 적용됩니다.
 
+### 5.6 Word 문서 변환 (`DocxConverter`)
+
+```java
+DocxConverter word = new DocxConverter(pdf);   // 엑셀 변환기와 글꼴·제한·동시 실행 수를 함께 씀 (싱글톤)
+
+ConversionReport r = word.toPdf(new File("보고서.docx"), new File("보고서.pdf"));
+word.toHtml(new File("보고서.docx"), new File("보고서.html"));                  // 쪽마다 SVG 하나
+word.toPdf(inputStream, outputStream);                                          // 스트림도 가능 (스트림은 호출한 쪽에서 닫음)
+```
+
+- xlsx와 같은 보안 검사(`XlsxSanitizer`, docx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
+- Word처럼 직접 줄을 나누고 쪽을 나눕니다(외부 프로그램 없음). Word "PDF로 저장" 결과와 비교해 맞춘 규칙:
+  - 글자: 글꼴별 줄 높이(맑은 고딕 등 한글 글꼴은 글꼴 높이 × 1.3), 한글 옆 공백 폭(글자 크기의 절반), 커닝, 밑줄·취소선 위치와 두께(글꼴 값), 위·아래 첨자, 형광펜, 문자 간격
+  - 문단: 줄 간격(배수·최소·고정·문서 격자), 앞·뒤 간격(쪽 맨 위·구역 시작·쪽 나누기 뒤 규칙), 들여쓰기, 양쪽·균등 맞춤, 탭(채움 문자 포함), 테두리·음영, 다음 문단과 함께·줄 함께·외톨이 줄 방지, 번호 매기기·글머리 기호(Wingdings 글꼴 그대로)
+  - 표: 테두리 두께를 행 높이에 포함, 병합, 행 나눔(조각은 들어간 줄까지, 세로 맞춤), 제목 행 반복, 표 안 표(뒤 빈 문단 숨김)
+  - 쪽: 구역(다음 쪽·연속·홀수/짝수 쪽), 단, 첫 쪽·홀짝 머리글/바닥글(연속 구역 규칙 포함), 쪽 번호 다시 시작(홀짝 머리글 문서는 Word처럼 빈 쪽 삽입), 쪽 테두리, 세로 맞춤, 각주·미주(구분선 포함), PAGE·NUMPAGES·SECTIONPAGES 필드
+  - 그림·도형: 줄 안 그림과 떠 있는 그림(정사각형·빽빽하게·위아래 배치), 글상자, 그룹, 미리 정한 도형 모양, 화살촉(크기 sm·med·lg), 그림 자르기, EMF/WMF, 차트
+- 측정 결과(기능 종합 샘플 2종, 13쪽): 쪽 수·쪽 나누기 위치가 Word와 같고, 줄 기준선은 대부분 0.4pt 안에서 일치합니다.
+  Word는 위치를 0.12pt 단위로 반올림하므로 쪽 끝에 0.2pt 차이로 걸린 표 행은 다른 쪽으로 갈 수 있습니다.
+- HTML: 파일 하나로 완결(그림은 data URI), 외부 주소를 읽지 않고 스크립트가 없습니다. 기호 글꼴 글자는 비슷한 유니코드 글자로 바꿉니다.
+- 설정: `maxPages`, `timeoutSeconds`, `maxCells`(문단·글자 조각 수 상한), `maxImages`, `maxImagePixels`, `renderCharts`, `renderVectorImages`, `hyperlinks`, `fontSubstitutes`, `documentTitle`이 적용됩니다.
+
 ## 6. 지원 범위
 
 ### 6.1 인쇄 설정
@@ -414,6 +439,10 @@ http/https/mailto 이외의 하이퍼링크(`file://`, `\\서버\공유`, `C:\..
 **pptx**: 같은 검사에 더해 pptm(매크로 사용)·vbaProject·ActiveX는 거부하고, 포함된 개체(OLE, `ppt/embeddings/`)와
 그림이 아닌 미디어(소리·동영상)는 제거한 뒤 미리 보기 그림으로 변환합니다.
 
+**docx**: 같은 검사에 더해 docm(매크로 사용)·vbaProject·ActiveX는 거부하고, 포함된 개체(OLE, `word/embeddings/`)는
+제거한 뒤 미리 보기 그림으로 변환합니다. 외부 서식 파일(attachedTemplate) 같은 외부 관계는 `about:blank`로 바꿉니다.
+필드 코드(INCLUDEPICTURE, INCLUDETEXT 등)는 저장된 결과 글자만 표시하며 아무것도 읽어 오지 않습니다.
+
 ### 7.2 변환 중 보호
 
 | 항목 | 내용 |
@@ -479,12 +508,17 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 | pptx 보안 샘플 (ZIP 아닌 파일, xlsx를 pptx로, pptm, vbaProject, ActiveX, XXE, 경로 조작, 패키지 밖 참조, zip bomb) | PDF·HTML 모두 거부, 출력 파일 없음 |
 | pptx 무력화 샘플 (OLE 개체, 소리, 외부 그림, `javascript:`·`file:` 링크) | 제거 후 변환, 출력에 위험 주소 없음 |
 | pptx 쪽 수 제한 | `ConversionLimitException` |
+| 자동 생성 docx와 `samples\*.docx` (PDF·HTML) | 변환 성공, 쪽 수·글자 일치, HTML에 스크립트·허용하지 않는 주소·기호 글꼴 전용 코드 없음 |
+| docx 보안 샘플 (ZIP 아닌 파일, xlsx를 docx로, docm, vbaProject, ActiveX, XXE 2종, 경로 조작, 패키지 밖 참조, zip bomb) | PDF·HTML 모두 거부, 출력 파일 없음, 메시지에 내부 정보 없음 |
+| docx 무력화 샘플 (OLE 개체, 외부 그림, 외부 서식 파일, `javascript:`·`file:` 링크) | 제거 후 변환, 출력에 위험 주소 없음 |
+| docx 쪽 수 제한 | `ConversionLimitException`, 출력 파일 없음 |
 
 - 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에, HTML 확인 결과는 `target\sample-output\html`에 저장됩니다.
 - 파일마다 `[통과]`/`[실패]`와 쪽 수·처리 시간·제거 항목·경고를 출력하고, 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
 - 실행기(`src/test/java/com/example/export/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
 - 변환 결과를 같은 xlsx의 Excel "PDF로 저장" 결과와 나란히 비교하세요. 고객 자료가 담긴 샘플은 커밋하지 마세요.
 - PowerPoint 비교용(개발 PC에 PowerPoint 필요): `make-pptx-sample.ps1`이 기능 종합 샘플 `samples\slides.pptx`를 만들고, `pptx-pdf.ps1 입력.pptx 출력.pdf`가 PowerPoint "PDF로 저장" 결과를 만듭니다.
+- Word 비교용(개발 PC에 Word 필요): `make-docx-sample.ps1`(글자·목록·표·그림·구역)과 `make-docx-sample2.ps1`(긴 표·미주·2단·홀짝 머리글·쪽 번호 다시 시작·도형)이 `samples\document.docx`, `samples\document2.docx`를 만들고, `docx-pdf.ps1 입력.docx 출력.pdf`가 Word "PDF로 저장" 결과를 만듭니다.
 
 ---
 
@@ -502,6 +536,11 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 
 **PowerPoint**: 차트 세부 배치(그림 영역 여백·범례 간격), 글자 그림자·네온 등 효과, 3차원, 자동 맞춤(normAutofit)의 실행 중 글자 축소,
 SmartArt 안의 그림, 동영상·소리(미리 보기 그림만), OLE 개체(미리 보기 그림만), 잉크는 PowerPoint와 다르거나 생략됩니다.
+
+**Word**: SmartArt, VML 선·그룹(옛 형식 도형), 세로 쓰기 글상자(가로로 표시), 수식(글자만), altChunk(포함된 다른 형식 문서),
+ActiveX 컨트롤, 메모, 목차 등 필드의 다시 계산(저장된 결과를 표시), 오른쪽→왼쪽 문서는 Word와 다르거나 생략됩니다.
+변경 내용 추적은 모두 적용한 최종본으로 표시합니다(삽입은 보통 글자로, 삭제는 생략, 변경 표시선 없음).
+글꼴이 서버에 없으면 줄바꿈과 쪽 나누기가 달라지므로 문서에 쓴 글꼴(맑은 고딕 등)을 서버에 설치하세요.
 
 표시하지 못한 요소는 `ConversionReport.getWarnings()`에 기록되므로 로그로 남겨 두면 원인을 찾기 쉽습니다.
 
