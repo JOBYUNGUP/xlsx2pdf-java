@@ -13,6 +13,8 @@ import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackagePart;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 
@@ -29,7 +31,8 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
  * <li>입력 파일은 변환과 같은 보안 검사(XlsxSanitizer)·크기 제한·동시 실행 제한을 거칩니다.</li>
  * <li>값은 표시 형식과 상관없는 기준 문자열입니다 (숫자 1234.5, 날짜 2026-12-09, 논리 TRUE/FALSE: {@link FieldValues}).
  * 빈 칸이거나 위치가 문서에 없으면 결과에 null로 들어갑니다 (키는 항상 있음).</li>
- * <li>엑셀은 셀의 원래 값(수식은 저장된 계산 결과), 워드는 문단·표 칸의 글자(앞뒤 공백 제거, 칸 안 문단 사이는 줄 바꿈)입니다.</li>
+ * <li>엑셀은 셀의 원래 값(수식은 저장된 계산 결과), 워드·파워포인트는 문단·표 칸·도형의 글자
+ * (앞뒤 공백 제거, 문단 사이는 줄 바꿈)입니다.</li>
  * <li>좌표의 문서 형식(xlsx 등)은 입력 파일 형식과 같아야 합니다.</li>
  * </ul>
  * 스레드 안전합니다.
@@ -89,6 +92,19 @@ public final class DocumentValueReader {
                     }
                 });
                 break;
+            case PPTX:
+                engine.process(input, XlsxSanitizer.Kind.PPTX, new XlsxToPdfConverter.Job() {
+                    @Override
+                    public void run(Path clean, ConversionReport report) throws IOException {
+                        try (XMLSlideShow ppt = openPptx(clean)) {
+                            for (Map.Entry<String, FieldLocator> e : todo.entrySet()) {
+                                XSLFTextShape s = PptxFields.find(ppt, e.getValue());
+                                out.put(e.getKey(), s == null ? null : PptxFields.text(s));
+                            }
+                        }
+                    }
+                });
+                break;
             default:
                 throw new XlsxSecurityException(format.prefix() + " 파일의 값 추출은 아직 지원하지 않습니다.");
         }
@@ -125,6 +141,16 @@ public final class DocumentValueReader {
                                 throw new XlsxSecurityException("docx 파일을 읽을 수 없습니다.", e);
                             } finally {
                                 pkg.revert();
+                            }
+                        }
+                    });
+                    break;
+                case PPTX:
+                    engine.process(in, XlsxSanitizer.Kind.PPTX, new XlsxToPdfConverter.Job() {
+                        @Override
+                        public void run(Path clean, ConversionReport report) throws IOException {
+                            try (XMLSlideShow ppt = openPptx(clean)) {
+                                result[0] = OfficeOutput.readProvenance(ppt);
                             }
                         }
                     });
@@ -184,6 +210,15 @@ public final class DocumentValueReader {
             return OPCPackage.open(clean.toFile(), access);
         } catch (InvalidFormatException | RuntimeException e) {
             throw new XlsxSecurityException(ext + " 파일을 열 수 없습니다.", e);
+        }
+    }
+
+    /** 검사를 마친 pptx 열기 (메모리로 읽어 원본 파일을 고치지 않음) */
+    static XMLSlideShow openPptx(Path clean) throws IOException {
+        try (InputStream in = Files.newInputStream(clean)) {
+            return new XMLSlideShow(in);
+        } catch (RuntimeException e) {
+            throw new XlsxSecurityException("pptx 파일을 읽을 수 없습니다.", e);
         }
     }
 

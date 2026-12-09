@@ -16,6 +16,8 @@ import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackagePart;
 import org.apache.poi.poifs.crypt.HashAlgorithm;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 
@@ -37,6 +39,7 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
  * <li>워드: 문단·표 칸의 글자를 값으로 바꿉니다. 첫 글자 조각의 서식(글꼴·굵게·색 등)과 문단 서식은 유지하고,
  * 표 칸은 첫 문단만 남깁니다. 값의 줄 바꿈(
 )은 줄 나눔, 탭(	)은 탭으로 넣습니다.</li>
+ * <li>파워포인트: 도형·표 칸의 글자를 값으로 바꿉니다 (첫 문단·첫 글자 조각의 서식 유지, \n은 새 문단).</li>
  * <li>좌표가 가리키는 시트·문단·표 칸이 양식에 없으면 오류입니다 (양식과 기준정보가 맞지 않음).</li>
  * </ul>
  * 스레드 안전합니다.
@@ -98,6 +101,25 @@ public final class DocumentFiller {
                     @Override
                     public void run(Path clean, ConversionReport report) throws IOException {
                         fillDocx(clean, todo, result, output);
+                    }
+                });
+            case PPTX:
+                return engine.process(template, XlsxSanitizer.Kind.PPTX, new XlsxToPdfConverter.Job() {
+                    @Override
+                    public void run(Path clean, ConversionReport report) throws IOException {
+                        try (XMLSlideShow ppt = DocumentValueReader.openPptx(clean)) {
+                            for (Map.Entry<FieldLocator, String> e : todo.entrySet()) {
+                                XSLFTextShape s = PptxFields.find(ppt, e.getKey());
+                                if (s == null) {
+                                    throw new XlsxSecurityException("양식에 없는 위치이거나 글자를 넣을 수 없는 도형입니다: "
+                                            + e.getKey());
+                                }
+                                PptxFields.setText(s, e.getValue());
+                            }
+                            OfficeOutput.provenance(ppt, output);
+                            OfficeOutput.protectPptx(ppt, output);
+                            ppt.write(result);
+                        }
                     }
                 });
             default:

@@ -95,6 +95,9 @@ final class SlideRenderer {
     private final ConversionReport report;
     private final long deadline;
     private final Set<String> warned = new HashSet<String>();
+    /** 지금 그리는 슬라이드와 번호 (도형 위치 표시용: 이 슬라이드의 도형만, 번호는 숨긴 슬라이드 포함) */
+    private XSLFSlide currentSlide;
+    private int currentSlideNo;
     private Target target;
     /** 테마별 차트 문맥 (테마 색·글꼴) */
     private final java.util.Map<Object, Context> chartContexts = new java.util.IdentityHashMap<Object, Context>();
@@ -141,8 +144,10 @@ final class SlideRenderer {
             int hidden = 0;
             FontManager fonts = new FontManager();
             SlideDrawFactory factory = new SlideDrawFactory(fonts);
+            int slideNo = 0;
             for (XSLFSlide slide : ppt.getSlides()) {
                 check();
+                slideNo++;   // 숨긴 슬라이드도 셈 (FieldLocator 번호 = 프레젠테이션 순서)
                 if (slide.isHidden()) {
                     hidden++;
                     continue;
@@ -158,6 +163,8 @@ final class SlideRenderer {
                 g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
                 g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
                 g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                currentSlide = slide;
+                currentSlideNo = slideNo;
                 try {
                     slide.draw(g);
                 } catch (LimitError e) {
@@ -630,6 +637,25 @@ final class SlideRenderer {
 
         /** POI 그리기 호출을 감싸 오류가 나면 그래픽 상태를 되돌리고 경고 (제한 초과는 그대로 던짐) */
         private void guard(Graphics2D g, int what) {
+            String outerLoc = null;
+            boolean located = what != 0 && g instanceof VectorGraphics2D && options.isHtmlFieldLocators()
+                    && shape.getSheet() == currentSlide && shape.getShapeId() > 0;
+            if (located) {
+                // 이 슬라이드의 도형이면 글자에 위치 표시 (마스터·레이아웃 도형은 제외)
+                VectorGraphics2D vg = (VectorGraphics2D) g;
+                outerLoc = vg.locator;
+                vg.setLocator(FieldLocator.pptxShape(currentSlideNo, shape.getShapeId()).toString());
+            }
+            try {
+                guardDraw(g, what);
+            } finally {
+                if (located) {
+                    ((VectorGraphics2D) g).setLocator(outerLoc);
+                }
+            }
+        }
+
+        private void guardDraw(Graphics2D g, int what) {
             AffineTransform t = g.getTransform();
             Shape c = g.getClip();
             Paint p = g.getPaint();

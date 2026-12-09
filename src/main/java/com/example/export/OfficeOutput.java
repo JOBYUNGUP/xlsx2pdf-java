@@ -148,6 +148,59 @@ final class OfficeOutput {
         }
     }
 
+    /**
+     * pptx 편집 보호: presentation.xml에 쓰기 암호(p:modifyVerifier, SHA-512 해시) 추가.
+     * PowerPoint는 파일을 열 때 암호를 묻고, 암호가 없으면 "읽기 전용"으로 엽니다.
+     * 경량 스키마에 CTModifyVerifier가 없을 수 있어 XmlCursor로 넣음 (순서: extLst 앞, 없으면 맨 끝).
+     */
+    static void protectPptx(org.apache.poi.xslf.usermodel.XMLSlideShow ppt, OutputOptions o) {
+        if (o == null || !o.isReadOnly()) {
+            return;
+        }
+        byte[] salt = new byte[16];
+        RANDOM.nextBytes(salt);
+        int spin = 100000;
+        byte[] hash = org.apache.poi.poifs.crypt.CryptoFunctions.hashPassword(password(o), HashAlgorithm.sha512,
+                salt, spin, false);
+        String pml = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        XmlCursor c = ppt.getCTPresentation().newCursor();
+        try {
+            // 기존 쓰기 암호는 지우고, extLst 앞(없으면 맨 끝)에 새로 넣음
+            boolean beforeExt = false;
+            if (c.toFirstChild()) {
+                while (true) {
+                    String n = c.getName().getLocalPart();
+                    if ("modifyVerifier".equals(n)) {
+                        c.removeXml();   // 커서는 다음 형제 앞으로 이동
+                        if (c.isStart()) {
+                            continue;
+                        }
+                        break;
+                    }
+                    if ("extLst".equals(n)) {
+                        beforeExt = true;
+                        break;
+                    }
+                    if (!c.toNextSibling()) {
+                        break;
+                    }
+                }
+            }
+            if (!beforeExt) {
+                c.dispose();
+                c = ppt.getCTPresentation().newCursor();
+                c.toEndToken();
+            }
+            c.beginElement(new QName(pml, "modifyVerifier"));
+            c.insertAttributeWithValue("algorithmName", "SHA-512");
+            c.insertAttributeWithValue("hashValue", Base64.getEncoder().encodeToString(hash));
+            c.insertAttributeWithValue("saltValue", Base64.getEncoder().encodeToString(salt));
+            c.insertAttributeWithValue("spinValue", Integer.toString(spin));
+        } finally {
+            c.dispose();
+        }
+    }
+
     /** 보호 암호 (지정하지 않으면 무작위: 아무도 풀 수 없음) */
     static String password(OutputOptions o) {
         if (o.getOwnerPassword() != null) {

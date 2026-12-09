@@ -58,6 +58,7 @@ final class FillCheck {
         c.locators();
         c.xlsx();
         c.docx();
+        c.pptx();
         System.out.println("채우기 확인: 통과 " + c.passed + "건, 실패 " + c.failures.size() + "건");
         return c;
     }
@@ -298,6 +299,91 @@ final class FillCheck {
             try (OutputStream o = new FileOutputStream(f)) {
                 d.write(o);
             }
+        }
+    }
+
+    // ================================================================== pptx
+
+    private void pptx() throws Exception {
+        File input = new File(dir, "input.pptx");
+        File template = new File(dir, "template.pptx");
+        int[] ids = writePptx(input, "점수 88", "88.5");
+        writePptx(template, "점수 자리", "");
+        String box = "pptx:slide[2]/shape[" + ids[0] + "]";
+        String cell = "pptx:slide[2]/shape[" + ids[1] + "]/row[2]/cell[2]";
+
+        Map<String, FieldLocator> items = new LinkedHashMap<String, FieldLocator>();
+        items.put("box", FieldLocator.parse(box));
+        items.put("cell", FieldLocator.parse(cell));
+        items.put("none", FieldLocator.parse("pptx:slide[9]/shape[2]"));
+        DocumentValueReader reader = new DocumentValueReader(converter);
+        Map<String, String> v = reader.read(input, items);
+        expect(v, "box", "점수 88");
+        expect(v, "cell", "88.5");
+        expect(v, "none", null);
+
+        Map<FieldLocator, String> out = new LinkedHashMap<FieldLocator, String>();
+        out.put(FieldLocator.parse(box), "결과: " + v.get("cell") + "\n둘째 문단");
+        out.put(FieldLocator.parse(cell), v.get("cell"));
+        File result = new File(dir, "result.pptx");
+        OutputOptions opts = new OutputOptions().setReadOnly(true).setOwnerPassword("pw3").setCreator("user03").setTraceId("REQ-0003");
+        new DocumentFiller(converter).fill(template, result, out, opts);
+
+        Map<String, String> r = reader.read(result, items);
+        expect(r, "box", "결과: 88.5\n둘째 문단");
+        expect(r, "cell", "88.5");
+        try (org.apache.poi.xslf.usermodel.XMLSlideShow ppt = new org.apache.poi.xslf.usermodel.XMLSlideShow(
+                new java.io.FileInputStream(result))) {
+            org.apache.poi.xslf.usermodel.XSLFTextShape t = PptxFields.find(ppt, FieldLocator.parse(box));
+            org.apache.poi.xslf.usermodel.XSLFTextRun run = t.getTextParagraphs().get(0).getTextRuns().get(0);
+            check(run.isBold() && run.getFontSize() != null && run.getFontSize() == 28.0, "pptx 글자 서식 유지", "");
+        }
+        String pres = zipEntry(result, "ppt/presentation.xml");
+        check(pres.contains("modifyVerifier") && pres.contains("algorithmName=\"SHA-512\""), "pptx 쓰기 암호", "");
+        ProvenanceInfo p = reader.readProvenance(result);
+        check("user03".equals(p.getCreator()) && "REQ-0003".equals(p.getTraceId()), "pptx 생성 이력", p.toString());
+
+        try {
+            out.clear();
+            out.put(FieldLocator.parse("pptx:slide[2]/shape[999]"), "x");
+            new DocumentFiller(converter).fill(template, new File(dir, "bad.pptx"), out, null);
+            fail("양식에 없는 도형이 통과됨");
+        } catch (XlsxSecurityException e) {
+            passed++;
+        }
+
+        File html = new File(dir, "template-pptx.html");
+        new PptxConverter(converter).toHtml(result, html);
+        String h = new String(Files.readAllBytes(html.toPath()), StandardCharsets.UTF_8);
+        check(h.contains("data-loc=\"" + box + "\"") && h.contains("data-loc=\"" + cell + "\""), "pptx HTML data-loc", "");
+        check(!h.contains("pptx:slide[1]/"), "pptx 숨긴 슬라이드는 출력 안 함", "");
+    }
+
+    /** 숨긴 1번 슬라이드 + 2번 슬라이드(굵은 28pt 글상자, 2×2 표). 돌려줌: {글상자 ID, 표 ID} */
+    private static int[] writePptx(File f, String boxText, String cellText) throws Exception {
+        try (org.apache.poi.xslf.usermodel.XMLSlideShow ppt = new org.apache.poi.xslf.usermodel.XMLSlideShow()) {
+            org.apache.poi.xslf.usermodel.XSLFSlide hidden = ppt.createSlide();
+            hidden.createTextBox().setText("숨김");
+            hidden.setHidden(true);
+            org.apache.poi.xslf.usermodel.XSLFSlide s = ppt.createSlide();
+            org.apache.poi.xslf.usermodel.XSLFTextBox tb = s.createTextBox();
+            tb.setAnchor(new java.awt.geom.Rectangle2D.Double(50, 50, 400, 80));
+            org.apache.poi.xslf.usermodel.XSLFTextRun run = tb.addNewTextParagraph().addNewTextRun();
+            run.setText(boxText);
+            run.setBold(true);
+            run.setFontSize(28.0);
+            org.apache.poi.xslf.usermodel.XSLFTable t = s.createTable(2, 2);
+            t.setAnchor(new java.awt.geom.Rectangle2D.Double(50, 200, 400, 80));
+            t.setColumnWidth(0, 200);
+            t.setColumnWidth(1, 200);
+            t.getCell(0, 0).setText("항목");
+            t.getCell(0, 1).setText("값");
+            t.getCell(1, 0).setText("점수");
+            t.getCell(1, 1).setText(cellText);
+            try (OutputStream o = new FileOutputStream(f)) {
+                ppt.write(o);
+            }
+            return new int[] {tb.getShapeId(), t.getShapeId()};
         }
     }
 

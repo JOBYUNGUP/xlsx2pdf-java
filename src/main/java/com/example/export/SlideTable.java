@@ -147,8 +147,19 @@ final class SlideTable {
             for (int c = 0; c < cols; c++) {
                 XSLFTableCell tc = t.getCell(r, c);
                 if (tc != null && !tc.isMerged()) {
-                    DrawTextShape d = df.getDrawable(tc);
-                    d.drawContent(g);
+                    String base = g instanceof VectorGraphics2D ? ((VectorGraphics2D) g).locator : null;
+                    if (base != null && base.startsWith("pptx:")) {
+                        // 표 도형 위치 + 행·칸 (HTML data-loc)
+                        ((VectorGraphics2D) g).setLocator(base + "/row[" + (r + 1) + "]/cell[" + (c + 1) + "]");
+                    }
+                    try {
+                        DrawTextShape d = df.getDrawable(tc);
+                        d.drawContent(g);
+                    } finally {
+                        if (base != null) {
+                            ((VectorGraphics2D) g).setLocator(base);
+                        }
+                    }
                 }
             }
         }
