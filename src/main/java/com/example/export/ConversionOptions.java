@@ -178,6 +178,7 @@ public class ConversionOptions {
 
     private Boolean htmlGridlines;
     private boolean htmlRoundTripData = true;
+    private boolean htmlFieldLocators = true;
     private float htmlImageScale = 2f;
     private long htmlMaxBytes = 100L << 20;
 
@@ -212,6 +213,18 @@ public class ConversionOptions {
 
     public void setHtmlRoundTripData(boolean htmlRoundTripData) {
         this.htmlRoundTripData = htmlRoundTripData;
+    }
+
+    /**
+     * HTML의 셀·글자 묶음에 위치 문자열(data-loc, {@link FieldLocator} 형식)을 넣음 (기본 true).
+     * 화면에서 사용자가 고른 위치를 좌표 기준정보로 저장할 때 씁니다. 끄면 HTML이 조금 작아집니다.
+     */
+    public boolean isHtmlFieldLocators() {
+        return htmlFieldLocators;
+    }
+
+    public void setHtmlFieldLocators(boolean htmlFieldLocators) {
+        this.htmlFieldLocators = htmlFieldLocators;
     }
 
     /** HTML에 그림으로 넣는 도형·차트의 해상도 배율 (1~4, 기본 2: 고해상도 화면에서도 선명) */

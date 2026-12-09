@@ -41,6 +41,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  * <li>samples/security/ 폴더의 xlsx: 거부(XlsxSecurityException) 또는 무력화(제거 항목 기록)되어야 함</li>
  * <li>PowerPoint: 자동 생성 pptx·보안 샘플과 samples/ 폴더의 pptx (PptxCheck)</li>
  * <li>Word: 자동 생성 docx·보안 샘플과 samples/ 폴더의 docx (DocxCheck)</li>
+ * <li>값 추출·양식 채우기·산출물 보호·생성 이력 (FillCheck)</li>
  * </ul>
  *
  * 결과 PDF는 target/sample-output/ 에 저장됩니다. 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
@@ -127,6 +128,12 @@ public class SampleRunner {
         DocxCheck word = DocxCheck.run(listByExtension(samplesDir, ".docx"), converter, outDir);
         runner.passed += word.passed();
         runner.failures.addAll(word.failures());
+
+        System.out.println();
+        System.out.println("== 값 추출·양식 채우기 (DocumentValueReader, DocumentFiller) ==");
+        FillCheck fill = FillCheck.run(converter, outDir);
+        runner.passed += fill.passed();
+        runner.failures.addAll(fill.failures());
 
         System.out.println();
         System.out.println("결과: 통과 " + runner.passed + "건, 실패 " + runner.failures.size() + "건");

@@ -1,0 +1,167 @@
+package com.example.export;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+/**
+ * 평가값이 입력된 파일에서 좌표 기준정보의 "입력 좌표" 값을 꺼냅니다.
+ *
+ * <pre>
+ * DocumentValueReader reader = new DocumentValueReader(converter);   // 변환기와 같이 싱글톤으로
+ * Map&lt;String, FieldLocator&gt; items = ...;   // 평가항목 ID → 입력 좌표 (DB의 기준정보)
+ * Map&lt;String, String&gt; values = reader.read(uploadedFile, items);   // 평가항목 ID → 값
+ * </pre>
+ *
+ * <ul>
+ * <li>입력 파일은 변환과 같은 보안 검사(XlsxSanitizer)·크기 제한·동시 실행 제한을 거칩니다.</li>
+ * <li>값은 표시 형식과 상관없는 기준 문자열입니다 (숫자 1234.5, 날짜 2026-12-09, 논리 TRUE/FALSE: {@link FieldValues}).
+ * 빈 칸이거나 위치가 문서에 없으면 결과에 null로 들어갑니다 (키는 항상 있음).</li>
+ * <li>좌표의 문서 형식(xlsx 등)은 입력 파일 형식과 같아야 합니다.</li>
+ * </ul>
+ * 스레드 안전합니다.
+ */
+public final class DocumentValueReader {
+
+    /** 한 번에 꺼낼 수 있는 항목 수 상한 */
+    public static final int MAX_ITEMS = 10000;
+
+    private final XlsxToPdfConverter engine;
+
+    /** @param engine 애플리케이션에서 하나만 만들어 쓰는 변환기 (설정·제한·동시 실행 수를 공유) */
+    public DocumentValueReader(XlsxToPdfConverter engine) {
+        if (engine == null) {
+            throw new IllegalArgumentException("변환기가 없습니다.");
+        }
+        this.engine = engine;
+    }
+
+    /**
+     * 파일에서 값 꺼내기. 문서 형식은 확장자(.xlsx, .docx, .pptx, .pdf)로 판단합니다.
+     *
+     * @param items 평가항목 ID → 입력 좌표
+     * @return 평가항목 ID → 값 (items 순서 유지, 값이 없으면 null)
+     * @throws XlsxSecurityException 보안 검사 불통과, 손상된 파일, 형식이 맞지 않는 좌표 (메시지를 사용자에게 보여 줘도 됨)
+     */
+    public Map<String, String> read(File input, Map<String, FieldLocator> items) throws IOException {
+        FieldLocator.Format f = formatOf(input);
+        try (InputStream in = Files.newInputStream(input.toPath())) {
+            return read(in, f, items);
+        }
+    }
+
+    /** 스트림에서 값 꺼내기 (스트림은 호출한 쪽에서 닫음) */
+    public Map<String, String> read(InputStream input, FieldLocator.Format format, Map<String, FieldLocator> items)
+            throws IOException {
+        if (items == null) {
+            throw new IllegalArgumentException("항목이 필요합니다.");
+        }
+        check(format, items.values());
+        final Map<String, FieldLocator> todo = new LinkedHashMap<String, FieldLocator>(items);
+        final Map<String, String> out = new LinkedHashMap<String, String>();
+        switch (format) {
+            case XLSX:
+                engine.process(input, XlsxSanitizer.Kind.XLSX, new XlsxToPdfConverter.Job() {
+                    @Override
+                    public void run(Path clean, ConversionReport report) throws IOException {
+                        readXlsx(clean, todo, out);
+                    }
+                });
+                break;
+            default:
+                throw new XlsxSecurityException(format.prefix() + " 파일의 값 추출은 아직 지원하지 않습니다.");
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    /**
+     * 산출물에 저장된 생성 이력 읽기 ({@link OutputOptions}로 넣은 값). 형식은 확장자로 판단합니다.
+     * 이력이 없는 파일이면 값이 모두 null인 객체({@link ProvenanceInfo#isPresent()} false)를 돌려줍니다.
+     */
+    public ProvenanceInfo readProvenance(File file) throws IOException {
+        FieldLocator.Format f = formatOf(file);
+        final ProvenanceInfo[] result = new ProvenanceInfo[1];
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            switch (f) {
+                case XLSX:
+                    engine.process(in, XlsxSanitizer.Kind.XLSX, new XlsxToPdfConverter.Job() {
+                        @Override
+                        public void run(Path clean, ConversionReport report) throws IOException {
+                            try (XSSFWorkbook wb = openXlsx(clean)) {
+                                result[0] = OfficeOutput.readProvenance(wb);
+                            }
+                        }
+                    });
+                    break;
+                default:
+                    throw new XlsxSecurityException(f.prefix() + " 파일의 생성 이력 읽기는 아직 지원하지 않습니다.");
+            }
+        }
+        return result[0];
+    }
+
+    // ================================================================== 형식별
+
+    /** xlsx: 시트·셀의 원래 값 (수식은 저장된 계산 결과) */
+    private static void readXlsx(Path clean, Map<String, FieldLocator> items, Map<String, String> out)
+            throws IOException {
+        try (XSSFWorkbook wb = openXlsx(clean)) {
+            XlsxEditor ed = XlsxEditor.of(wb);
+            for (Map.Entry<String, FieldLocator> e : items.entrySet()) {
+                FieldLocator l = e.getValue();
+                String v = null;
+                if (wb.getSheet(l.getSheet()) != null) {
+                    v = FieldValues.canonical(ed.selectSheet(l.getSheet()).rawValue(l.getCell()));
+                }
+                out.put(e.getKey(), v);
+            }
+        }
+    }
+
+    /** 검사를 마친 xlsx 열기 */
+    static XSSFWorkbook openXlsx(Path clean) throws IOException {
+        try (InputStream in = Files.newInputStream(clean)) {
+            return new XSSFWorkbook(in);
+        } catch (RuntimeException e) {
+            throw new XlsxSecurityException("xlsx 파일을 읽을 수 없습니다.", e);
+        }
+    }
+
+    // ================================================================== 검사
+
+    /** 파일 확장자 → 형식 */
+    static FieldLocator.Format formatOf(File f) throws XlsxSecurityException {
+        FieldLocator.Format fmt = FieldLocator.Format.ofFileName(f.getName());
+        if (fmt == null) {
+            throw new XlsxSecurityException("지원하지 않는 파일 형식입니다. (xlsx, docx, pptx, pdf만 가능)");
+        }
+        return fmt;
+    }
+
+    /** 항목 수·좌표 형식 검사 */
+    static void check(FieldLocator.Format format, java.util.Collection<FieldLocator> items)
+            throws XlsxSecurityException {
+        if (format == null || items == null) {
+            throw new IllegalArgumentException("형식과 항목이 필요합니다.");
+        }
+        if (items.size() > MAX_ITEMS) {
+            throw new XlsxSecurityException("항목 수가 제한(" + MAX_ITEMS + "개)을 초과합니다.");
+        }
+        for (FieldLocator l : items) {
+            if (l == null) {
+                throw new IllegalArgumentException("좌표가 비어 있습니다.");
+            }
+            if (l.getFormat() != format) {
+                throw new XlsxSecurityException("좌표의 문서 형식(" + l.getFormat().prefix() + ")이 파일 형식("
+                        + format.prefix() + ")과 다릅니다: " + l);
+            }
+        }
+    }
+}

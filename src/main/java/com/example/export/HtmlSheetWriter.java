@@ -55,6 +55,8 @@ final class HtmlSheetWriter {
     private final IconSource icons;
     /** 왕복 변환용 data 속성(원래 값·형식·열 너비 등)을 함께 씀 */
     private final boolean roundTrip;
+    /** 셀 위치 문자열 앞부분 "xlsx:시트!" (위치 출력을 끄거나 시트 이름이 위치 형식에 맞지 않으면 null) */
+    private final String locPrefix;
     /** 통합 문서 기본 글꼴 (셀 글꼴이 이와 같으면 CSS를 생략) */
     private final TextStyle base;
     private final Color baseColor;
@@ -86,9 +88,23 @@ final class HtmlSheetWriter {
         this.iconClasses = iconClasses;
         this.icons = icons;
         this.roundTrip = roundTrip;
+        this.locPrefix = locPrefix(ctx, m);
         this.base = ctx.defaultFont;
         this.baseColor = base.color == null ? Color.BLACK : base.color;
         this.baseLineRatio = lineRatio(base);
+    }
+
+    /** 셀 위치 문자열 앞부분 (시트 이름은 FieldLocator 규칙으로 한 번만 검사) */
+    private static String locPrefix(Context ctx, SheetModel m) {
+        if (!ctx.options.isHtmlFieldLocators()) {
+            return null;
+        }
+        try {
+            String s = FieldLocator.cell(m.sheet.getSheetName(), "A1").toString();
+            return s.substring(0, s.length() - 2);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** CSS line-height (글자 크기 배수): Excel 줄 간격 */
@@ -355,6 +371,12 @@ final class HtmlSheetWriter {
             if (span != null && (span[4] != rows[i + rs - 1] || span[5] != cols[j + cs - 1])) {
                 sb.append(" data-m=\"").append(span[4]).append(',').append(span[5]).append('"');
             }
+        }
+        if (locPrefix != null) {
+            // 화면에서 고른 셀을 좌표 기준정보로 저장할 때 쓰는 위치 (병합 셀은 첫 셀)
+            sb.append(" data-loc=\"");
+            Html.attr(sb, locPrefix + org.apache.poi.ss.util.CellReference.convertNumToColString(c0) + (r0 + 1));
+            sb.append('"');
         }
         if (style.length() > 0) {
             sb.append(" style=\"");

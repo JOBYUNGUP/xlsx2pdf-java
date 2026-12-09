@@ -98,12 +98,22 @@ public class XlsxToPdfConverter {
      * @throws ConversionLimitException 쪽·셀·시간 제한 초과 (메시지를 사용자에게 보여 줘도 됨)
      */
     public ConversionReport convert(File xlsx, File pdf) throws IOException {
+        return convert(xlsx, pdf, null);
+    }
+
+    /**
+     * 파일 → 파일, 산출물 보호·생성 이력 적용 ({@link OutputOptions}: 인쇄·복사·수정 금지, 작성자·추적 ID 등).
+     * 실패하면 대상 파일을 만들지 않습니다.
+     *
+     * @param output null이면 보호·이력 없음
+     */
+    public ConversionReport convert(File xlsx, File pdf, OutputOptions output) throws IOException {
         Path tmp = Files.createTempFile(pdf.getAbsoluteFile().getParentFile().toPath(), "xlsx2pdf", ".tmp");
         try {
             ConversionReport report;
             try (InputStream in = Files.newInputStream(xlsx.toPath());
                  OutputStream out = Files.newOutputStream(tmp)) {
-                report = convert(in, out);
+                report = convert(in, out, output);
             }
             Files.move(tmp, pdf.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return report;
@@ -113,11 +123,17 @@ public class XlsxToPdfConverter {
     }
 
     /** 스트림 → 스트림 (스트림은 호출한 쪽에서 닫습니다) */
-    public ConversionReport convert(InputStream xlsx, final OutputStream pdf) throws IOException {
+    public ConversionReport convert(InputStream xlsx, OutputStream pdf) throws IOException {
+        return convert(xlsx, pdf, null);
+    }
+
+    /** 스트림 → 스트림, 산출물 보호·생성 이력 적용 (output이 null이면 없음, 스트림은 호출한 쪽에서 닫습니다) */
+    public ConversionReport convert(InputStream xlsx, final OutputStream pdf, final OutputOptions output)
+            throws IOException {
         return process(xlsx, new Job() {
             @Override
             public void run(Path clean, ConversionReport report) throws IOException {
-                render(clean, pdf, report);
+                render(clean, pdf, report, output);
             }
         });
     }
@@ -279,7 +295,8 @@ public class XlsxToPdfConverter {
      * </ol>
      * 출력할 쪽이 하나도 없으면 Excel처럼 빈 A4 한 쪽을 만듭니다.
      */
-    private void render(Path xlsx, OutputStream out, ConversionReport report) throws IOException {
+    private void render(Path xlsx, OutputStream out, ConversionReport report, OutputOptions output)
+            throws IOException {
         Session session = new Session(xlsx, report);
         try {
             XSSFWorkbook wb = session.wb;
@@ -350,6 +367,7 @@ public class XlsxToPdfConverter {
             }
             info.setProducer("xlsx2pdf");
             info.setCreationDate(Calendar.getInstance());
+            PdfOutput.apply(doc, output);
             doc.save(out);
         } finally {
             session.close();

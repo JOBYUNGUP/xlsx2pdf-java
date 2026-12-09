@@ -37,7 +37,6 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.ClientAnchor;
 import org.apache.poi.ss.usermodel.DataFormatter;
-import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.FontUnderline;
@@ -127,6 +126,11 @@ public class XlsxEditor implements Closeable {
     /** 빈 통합 문서를 만듭니다. ("Sheet1" 시트 하나) */
     public static XlsxEditor create() {
         return new XlsxEditor(new XSSFWorkbook(), Collections.<String>emptyList());
+    }
+
+    /** 이미 검사를 통과해 연 통합 문서를 편집기로 감쌈 (값 추출·채우기에서 사용) */
+    static XlsxEditor of(XSSFWorkbook wb) {
+        return new XlsxEditor(wb, Collections.<String>emptyList());
     }
 
     /** 파일을 기본 검사기로 검사한 뒤 엽니다. */
@@ -279,7 +283,8 @@ public class XlsxEditor implements Closeable {
     private XlsxEditor setDate(String address, Date date, String defaultFormat) {
         XSSFCell c = cell(address);
         c.setCellValue(date);
-        if (!DateUtil.isADateFormat(c.getCellStyle().getDataFormat(), c.getCellStyle().getDataFormatString())) {
+        String fmt = c.getCellStyle().getDataFormatString();
+        if (fmt == null || !NumFmt.isDate(fmt)) {   // 따옴표 글자("년" 등)가 있는 날짜 형식도 날짜로 인정
             applyFormat(c, new CellFormat().numberFormat(defaultFormat));
         }
         return this;
@@ -765,11 +770,21 @@ public class XlsxEditor implements Closeable {
 
     /** xlsx로 저장합니다. 실패하면 대상 파일을 만들지 않습니다(기존 파일은 그대로). */
     public void saveAs(File xlsx) throws IOException {
+        saveAs(xlsx, null);
+    }
+
+    /**
+     * 보호·생성 이력을 적용해 xlsx로 저장합니다 ({@link OutputOptions}: 편집 보호, 작성자·추적 ID 등).
+     * 보호는 편집 중인 통합 문서에 적용되므로 이후 저장에도 남습니다. 실패하면 대상 파일을 만들지 않습니다.
+     *
+     * @param output null이면 보호·이력 없음
+     */
+    public void saveAs(File xlsx, OutputOptions output) throws IOException {
         Path target = xlsx.getAbsoluteFile().toPath();
         Path tmp = Files.createTempFile(target.getParent(), "xlsxedit", ".tmp");
         try {
             try (OutputStream out = Files.newOutputStream(tmp)) {
-                write(out);
+                write(out, output);
             }
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
         } finally {
@@ -779,7 +794,14 @@ public class XlsxEditor implements Closeable {
 
     /** xlsx를 스트림에 씁니다. (스트림은 호출한 쪽에서 닫음) */
     public void write(OutputStream xlsx) throws IOException {
+        write(xlsx, null);
+    }
+
+    /** 보호·생성 이력을 적용해 xlsx를 스트림에 씁니다 (output이 null이면 없음, 스트림은 호출한 쪽에서 닫음) */
+    public void write(OutputStream xlsx, OutputOptions output) throws IOException {
         recalculate();
+        OfficeOutput.provenance(wb, output);
+        OfficeOutput.protectXlsx(wb, output);
         wb.write(xlsx);
     }
 
@@ -789,12 +811,22 @@ public class XlsxEditor implements Closeable {
      * @param converter 애플리케이션에서 하나만 만들어 쓰는 변환기
      */
     public ConversionReport saveAsPdf(File pdf, XlsxToPdfConverter converter) throws IOException {
+        return saveAsPdf(pdf, converter, null);
+    }
+
+    /**
+     * 현재 내용을 PDF로 저장하며 보호(인쇄·복사·수정 금지)와 생성 이력을 적용합니다. 실패하면 대상 파일을 만들지 않습니다.
+     *
+     * @param output null이면 보호·이력 없음
+     */
+    public ConversionReport saveAsPdf(File pdf, XlsxToPdfConverter converter, OutputOptions output)
+            throws IOException {
         Path tmp = Files.createTempFile("xlsxedit", ".xlsx");
         try {
             try (OutputStream out = Files.newOutputStream(tmp)) {
                 write(out);
             }
-            return converter.convert(tmp.toFile(), pdf);
+            return converter.convert(tmp.toFile(), pdf, output);
         } finally {
             Files.deleteIfExists(tmp);
         }
@@ -805,6 +837,39 @@ public class XlsxEditor implements Closeable {
         ByteArrayOutputStream xlsx = new ByteArrayOutputStream();
         write(xlsx);
         return converter.convert(new ByteArrayInputStream(xlsx.toByteArray()), pdf);
+    }
+
+    /** 셀의 표시 형식 문자열 (셀이 없으면 null: 값 채우기에서 숫자·날짜 판단용) */
+    String formatOf(String address) {
+        CellReference r = ref(address);
+        XSSFRow row = sheet.getRow(r.getRow());
+        XSSFCell c = row == null ? null : row.getCell(r.getCol());
+        return c == null ? null : c.getCellStyle().getDataFormatString();
+    }
+
+    /** 셀 원래 값 (Double·Date(날짜 형식 셀)·Boolean·String, 수식은 저장된 계산 결과, 비었으면 null): 값 추출용 */
+    Object rawValue(String address) {
+        CellReference r = ref(address);
+        XSSFRow row = sheet.getRow(r.getRow());
+        XSSFCell c = row == null ? null : row.getCell(r.getCol());
+        if (c == null) {
+            return null;
+        }
+        CellType t = c.getCellType() == CellType.FORMULA ? c.getCachedFormulaResultType() : c.getCellType();
+        switch (t) {
+            case NUMERIC:
+                String fmt = c.getCellStyle().getDataFormatString();
+                if (fmt != null && NumFmt.isDate(fmt)) {
+                    return c.getDateCellValue();
+                }
+                return c.getNumericCellValue();
+            case BOOLEAN:
+                return c.getBooleanCellValue();
+            case STRING:
+                return c.getStringCellValue();
+            default:
+                return null;
+        }
     }
 
     /** 통합 문서를 닫습니다 (저장하지 않음: 먼저 write나 save를 호출). */

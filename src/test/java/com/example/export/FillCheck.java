@@ -1,0 +1,305 @@
+package com.example.export;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+/**
+ * 값 추출·양식 채우기·산출물 보호·생성 이력 확인 (SampleRunner에서 호출).
+ *
+ * <ul>
+ * <li>FieldLocator: 문자열 ↔ 객체 왕복, 잘못된 위치 거부</li>
+ * <li>xlsx: 입력 파일 → 값 추출(기준 문자열) → 양식 채우기 → 다시 읽어 값·형식 확인</li>
+ * <li>보호: xlsx 시트·구조 보호와 읽기 전용 권장, PDF 암호화 권한(인쇄·복사·수정 금지)</li>
+ * <li>생성 이력: 산출물에서 다시 읽은 값이 넣은 값과 같은지</li>
+ * <li>HTML: 셀마다 data-loc 위치가 들어가고 FieldLocator로 해석되는지</li>
+ * </ul>
+ */
+final class FillCheck {
+
+    private final List<String> failures = new ArrayList<String>();
+    private int passed;
+    private final XlsxToPdfConverter converter;
+    private final File dir;
+
+    private FillCheck(XlsxToPdfConverter converter, File outDir) {
+        this.converter = converter;
+        this.dir = new File(outDir, "fill");
+        dir.mkdirs();
+    }
+
+    int passed() {
+        return passed;
+    }
+
+    List<String> failures() {
+        return failures;
+    }
+
+    /** 모든 확인 실행 */
+    static FillCheck run(XlsxToPdfConverter converter, File outDir) throws Exception {
+        FillCheck c = new FillCheck(converter, outDir);
+        c.locators();
+        c.xlsx();
+        System.out.println("채우기 확인: 통과 " + c.passed + "건, 실패 " + c.failures.size() + "건");
+        return c;
+    }
+
+    // ================================================================== FieldLocator
+
+    private void locators() {
+        String[] ok = {
+            "xlsx:평가!B3", "xlsx:Sheet 1!A1", "xlsx:a!b!C10", "docx:table[1]/row[2]/cell[3]", "docx:para[5]",
+            "pptx:slide[1]/shape[4]", "pptx:slide[2]/shape[7]/row[1]/cell[2]", "pdf:page[1]/rect(72,100.5,200,20)",
+            "pdf:field(평가.점수)", "pdf:field(a(b))"
+        };
+        for (String s : ok) {
+            try {
+                FieldLocator l = FieldLocator.parse(s);
+                check(l.toString().equals(s) && FieldLocator.parse(l.toString()).equals(l), "위치 왕복: " + s, l.toString());
+            } catch (RuntimeException e) {
+                fail("위치 왕복: " + s + " (" + e.getMessage() + ")");
+            }
+        }
+        check(FieldLocator.parse("xlsx:S!$b$3").toString().equals("xlsx:S!B3"), "셀 주소 정규화", "");
+        String[] bad = {
+            "", "xlsx:B3", "xlsx:S!ZZZZ1", "xlsx:S!A0", "xlsx:S!A1048577", "xlsx:a[b!A1", "docx:table[0]/row[1]/cell[1]",
+            "docx:para[x]", "pptx:slide[1]", "pdf:page[1]/rect(0,0,0,10)", "pdf:page[1]/rect(0,0,99999,10)",
+            "pdf:field()", "hwp:x", "xlsx:S!A1\u0000"
+        };
+        for (String s : bad) {
+            try {
+                FieldLocator.parse(s);
+                fail("잘못된 위치가 통과됨: " + s);
+            } catch (IllegalArgumentException e) {
+                passed++;
+            }
+        }
+    }
+
+    // ================================================================== xlsx
+
+    private void xlsx() throws Exception {
+        File input = new File(dir, "input.xlsx");
+        File template = new File(dir, "template.xlsx");
+        writeInput(input);
+        writeTemplate(template);
+
+        // 1. 값 추출
+        Map<String, FieldLocator> items = new LinkedHashMap<String, FieldLocator>();
+        items.put("score", FieldLocator.parse("xlsx:입력!B1"));
+        items.put("date", FieldLocator.parse("xlsx:입력!B2"));
+        items.put("name", FieldLocator.parse("xlsx:입력!B3"));
+        items.put("pass", FieldLocator.parse("xlsx:입력!B4"));
+        items.put("sum", FieldLocator.parse("xlsx:입력!B5"));
+        items.put("code", FieldLocator.parse("xlsx:입력!B6"));
+        items.put("empty", FieldLocator.parse("xlsx:입력!B9"));
+        items.put("nosheet", FieldLocator.parse("xlsx:없는시트!A1"));
+        DocumentValueReader reader = new DocumentValueReader(converter);
+        Map<String, String> v = reader.read(input, items);
+        expect(v, "score", "1234.5");
+        expect(v, "date", "2026-12-09");
+        expect(v, "name", "홍길동");
+        expect(v, "pass", "TRUE");
+        expect(v, "sum", "1334.6");
+        expect(v, "code", "007");
+        expect(v, "empty", null);
+        expect(v, "nosheet", null);
+
+        // 2. 양식 채우기 (+ 화면 직접 입력값)
+        Map<FieldLocator, String> out = new LinkedHashMap<FieldLocator, String>();
+        out.put(FieldLocator.parse("xlsx:결과!C2"), v.get("score"));
+        out.put(FieldLocator.parse("xlsx:결과!C3"), v.get("date"));
+        out.put(FieldLocator.parse("xlsx:결과!C4"), v.get("name"));
+        out.put(FieldLocator.parse("xlsx:결과!C5"), v.get("code"));
+        out.put(FieldLocator.parse("xlsx:결과!C6"), "007");          // 텍스트 형식 셀
+        out.put(FieldLocator.parse("xlsx:결과!C7"), "85%");          // 화면 입력: 백분율
+        out.put(FieldLocator.parse("xlsx:결과!C8"), "2026.2.30");    // 없는 날짜 → 글자
+        out.put(FieldLocator.parse("xlsx:결과!C9"), null);           // 지우기
+        Calendar cal = Calendar.getInstance();
+        cal.set(2026, Calendar.DECEMBER, 9, 10, 30, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        Date at = cal.getTime();
+        OutputOptions opts = new OutputOptions().setReadOnly(true).setOwnerPassword("owner-pw")
+                .setCreator("user01").setCreatorSystem("평가시스템").setTraceId("REQ-0001").setCreatedAt(at);
+        File result = new File(dir, "result.xlsx");
+        DocumentFiller filler = new DocumentFiller(converter);
+        filler.fill(template, result, out, opts);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(result)) {
+            XSSFSheet s = wb.getSheet("결과");
+            XSSFCell c2 = s.getRow(1).getCell(2);
+            check(c2.getCellType() == CellType.NUMERIC && c2.getNumericCellValue() == 1234.5
+                    && "#,##0.0".equals(c2.getCellStyle().getDataFormatString()), "숫자 채우기·서식 유지", c2.toString());
+            XSSFCell c3 = s.getRow(2).getCell(2);
+            check(c3.getCellType() == CellType.NUMERIC && "yyyy\"년\" m\"월\" d\"일\"".equals(c3.getCellStyle()
+                    .getDataFormatString()), "날짜 채우기·서식 유지", c3.getCellStyle().getDataFormatString());
+            check("홍길동".equals(s.getRow(3).getCell(2).getStringCellValue()), "글자 채우기", "");
+            check(s.getRow(4).getCell(2).getCellType() == CellType.STRING, "앞자리 0 코드는 글자", "");
+            check("007".equals(s.getRow(5).getCell(2).getStringCellValue()), "텍스트 형식 셀은 글자", "");
+            check(Math.abs(s.getRow(6).getCell(2).getNumericCellValue() - 0.85) < 1e-12, "백분율 → 0.85", "");
+            check(s.getRow(7).getCell(2).getCellType() == CellType.STRING, "없는 날짜는 글자", "");
+            check(s.getRow(8).getCell(2).getCellType() == CellType.BLANK
+                    && s.getRow(8).getCell(2).getCellStyle().getFillForegroundColor() != 64, "null은 값만 지움(서식 유지)", "");
+            check(s.getProtect() && wb.getSheet("입력값").getProtect(), "시트 보호", "");
+            check(s.validateSheetPassword("owner-pw"), "시트 보호 암호", "");
+            check(wb.isStructureLocked() && wb.validateWorkbookPassword("owner-pw"), "통합 문서 구조 보호", "");
+        }
+        String wbXml = zipEntry(result, "xl/workbook.xml");
+        check(wbXml.contains("readOnlyRecommended=\"1\"") && wbXml.indexOf("fileSharing") < wbXml.indexOf("workbookPr"),
+                "읽기 전용 권장(fileSharing 순서)", "");
+        ProvenanceInfo p = reader.readProvenance(result);
+        check("user01".equals(p.getCreator()) && "평가시스템".equals(p.getCreatorSystem())
+                && "REQ-0001".equals(p.getTraceId()) && at.equals(p.getCreatedAt()), "xlsx 생성 이력", p.toString());
+
+        // 3. 산출물 → PDF (인쇄·복사 금지 + 이력)
+        File pdf = new File(dir, "result.pdf");
+        OutputOptions pdfOpts = new OutputOptions().setReadOnly(true).setNoPrint(true).setNoCopy(true)
+                .setCreator("user01").setCreatorSystem("평가시스템").setTraceId("REQ-0001").setCreatedAt(at);
+        converter.convert(result, pdf, pdfOpts);
+        try (PDDocument d = PDDocument.load(pdf)) {
+            AccessPermission ap = d.getCurrentAccessPermission();
+            check(d.isEncrypted() && !ap.canPrint() && !ap.canExtractContent() && !ap.canModify(), "PDF 권한", "");
+            check("REQ-0001".equals(d.getDocumentInformation().getCustomMetadataValue("TraceId"))
+                    && "user01".equals(d.getDocumentInformation().getAuthor()), "PDF 생성 이력", "");
+            check(d.getDocumentCatalog().getMetadata() != null, "PDF XMP", "");
+        }
+
+        // 4. 형식이 맞지 않는 좌표
+        try {
+            Map<String, FieldLocator> wrong = new LinkedHashMap<String, FieldLocator>();
+            wrong.put("x", FieldLocator.parse("docx:para[1]"));
+            reader.read(input, wrong);
+            fail("형식이 다른 좌표가 통과됨");
+        } catch (XlsxSecurityException e) {
+            passed++;
+        }
+        try {
+            out.clear();
+            out.put(FieldLocator.parse("xlsx:없는시트!A1"), "1");
+            filler.fill(template, new File(dir, "bad.xlsx"), out, null);
+            fail("양식에 없는 시트가 통과됨");
+        } catch (XlsxSecurityException e) {
+            check(!new File(dir, "bad.xlsx").exists(), "실패 시 결과 파일 없음", "");
+        }
+
+        // 5. HTML 위치 표시
+        File html = new File(dir, "template.html");
+        new XlsxToHtmlConverter(converter).convert(template, html);
+        String h = new String(Files.readAllBytes(html.toPath()), StandardCharsets.UTF_8);
+        check(h.contains("data-loc=\"xlsx:결과!C2\"") && h.contains("data-loc=\"xlsx:결과!B2\""), "HTML data-loc", "");
+    }
+
+    /** 평가값 입력 파일: 숫자, 날짜, 글자, 논리, 수식, 코드 값 */
+    private static void writeInput(File f) throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            XSSFSheet s = wb.createSheet("입력");
+            s.createRow(0).createCell(0).setCellValue("점수");
+            XSSFCell score = s.getRow(0).createCell(1);
+            score.setCellValue(1234.5);
+            XSSFCellStyle money = wb.createCellStyle();
+            money.setDataFormat(wb.createDataFormat().getFormat("#,##0"));
+            score.setCellStyle(money);   // 화면에는 1,235로 보이지만 값은 1234.5
+            Calendar cal = Calendar.getInstance();
+            cal.clear();
+            cal.set(2026, Calendar.DECEMBER, 9);
+            XSSFCell date = s.createRow(1).createCell(1);
+            date.setCellValue(cal.getTime());
+            XSSFCellStyle ds = wb.createCellStyle();
+            ds.setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd"));
+            date.setCellStyle(ds);
+            s.createRow(2).createCell(1).setCellValue("홍길동");
+            s.createRow(3).createCell(1).setCellValue(true);
+            XSSFCell sum = s.createRow(4).createCell(1);
+            sum.setCellFormula("B1+100.1");
+            wb.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(sum);
+            s.createRow(5).createCell(1).setCellValue("007");
+            try (OutputStream o = new FileOutputStream(f)) {
+                wb.write(o);
+            }
+        }
+    }
+
+    /** 양식: 숫자 서식, 날짜 서식, 텍스트 형식 셀, 채우기 색이 있는 셀 */
+    private static void writeTemplate(File f) throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            XSSFSheet s = wb.createSheet("결과");
+            wb.createSheet("입력값");
+            String[] labels = {"항목", "점수", "날짜", "이름", "코드", "코드2", "비율", "잘못된 날짜", "지울 칸"};
+            for (int r = 0; r < labels.length; r++) {
+                s.createRow(r).createCell(1).setCellValue(labels[r]);
+            }
+            style(wb, s, 1, "#,##0.0");
+            style(wb, s, 2, "yyyy\"년\" m\"월\" d\"일\"");
+            style(wb, s, 5, "@");
+            style(wb, s, 6, "0%");
+            XSSFCell old = s.getRow(8).createCell(2);
+            old.setCellValue("이전 값");
+            XSSFCellStyle fill = wb.createCellStyle();
+            fill.setFillForegroundColor(org.apache.poi.ss.usermodel.IndexedColors.LIGHT_YELLOW.getIndex());
+            fill.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
+            old.setCellStyle(fill);
+            try (OutputStream o = new FileOutputStream(f)) {
+                wb.write(o);
+            }
+        }
+    }
+
+    private static void style(XSSFWorkbook wb, XSSFSheet s, int row, String fmt) {
+        XSSFCellStyle st = wb.createCellStyle();
+        st.setDataFormat(wb.createDataFormat().getFormat(fmt));
+        s.getRow(row).createCell(2).setCellStyle(st);
+    }
+
+    /** zip 항목 글자 */
+    private static String zipEntry(File f, String name) throws Exception {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) {
+            java.util.zip.ZipEntry e = z.getEntry(name);
+            try (java.io.InputStream in = z.getInputStream(e)) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    b.write(buf, 0, n);
+                }
+                return new String(b.toByteArray(), StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    // ================================================================== 결과
+
+    private void expect(Map<String, String> v, String key, String want) {
+        String got = v.get(key);
+        check(v.containsKey(key) && (want == null ? got == null : want.equals(got)), "추출 " + key, "값=" + got);
+    }
+
+    private void check(boolean ok, String what, String detail) {
+        if (ok) {
+            passed++;
+        } else {
+            fail(what + (detail.isEmpty() ? "" : " [" + detail + "]"));
+        }
+    }
+
+    private void fail(String what) {
+        failures.add("채우기: " + what);
+        System.out.println("[실패] 채우기: " + what);
+    }
+}

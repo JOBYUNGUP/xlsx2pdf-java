@@ -55,12 +55,21 @@ public class PptxConverter {
      * @throws ConversionLimitException 쪽·시간 제한 초과 (메시지를 사용자에게 보여 줘도 됨)
      */
     public ConversionReport toPdf(File pptx, File pdf) throws IOException {
+        return toPdf(pptx, pdf, null);
+    }
+
+    /**
+     * 파일 → PDF 파일, 산출물 보호·생성 이력 적용 ({@link OutputOptions}). 실패하면 대상 파일을 만들지 않습니다.
+     *
+     * @param output null이면 보호·이력 없음
+     */
+    public ConversionReport toPdf(File pptx, File pdf, OutputOptions output) throws IOException {
         Path tmp = Files.createTempFile(pdf.getAbsoluteFile().getParentFile().toPath(), "pptx2pdf", ".tmp");
         try {
             ConversionReport report;
             try (InputStream in = Files.newInputStream(pptx.toPath());
                  OutputStream out = Files.newOutputStream(tmp)) {
-                report = toPdf(in, out);
+                report = toPdf(in, out, output);
             }
             Files.move(tmp, pdf.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return report;
@@ -70,11 +79,17 @@ public class PptxConverter {
     }
 
     /** 스트림 → PDF 스트림 (스트림은 호출한 쪽에서 닫습니다) */
-    public ConversionReport toPdf(InputStream pptx, final OutputStream pdf) throws IOException {
+    public ConversionReport toPdf(InputStream pptx, OutputStream pdf) throws IOException {
+        return toPdf(pptx, pdf, null);
+    }
+
+    /** 스트림 → PDF 스트림, 산출물 보호·생성 이력 적용 (output이 null이면 없음, 스트림은 호출한 쪽에서 닫습니다) */
+    public ConversionReport toPdf(InputStream pptx, final OutputStream pdf, final OutputOptions output)
+            throws IOException {
         return engine.process(pptx, XlsxSanitizer.Kind.PPTX, new XlsxToPdfConverter.Job() {
             @Override
             public void run(Path clean, ConversionReport report) throws IOException {
-                renderPdf(clean, pdf, report);
+                renderPdf(clean, pdf, report, output);
             }
         });
     }
@@ -193,7 +208,8 @@ public class PptxConverter {
     }
 
     /** 슬라이드마다 PDF 쪽 하나 (쪽 크기 = 슬라이드 크기), PdfGraphics2D로 벡터 그대로 그림 */
-    private void renderPdf(Path pptx, OutputStream out, ConversionReport report) throws IOException {
+    private void renderPdf(Path pptx, OutputStream out, ConversionReport report, final OutputOptions output)
+            throws IOException {
         try (final PDDocument doc = new PDDocument()) {
             final DocFonts fonts = engine.newDocFonts(doc, report);
             try {
@@ -234,6 +250,7 @@ public class PptxConverter {
                 if (title != null) {
                     info.setTitle(title);
                 }
+                PdfOutput.apply(doc, output);
                 doc.save(out);
             } finally {
                 fonts.close();

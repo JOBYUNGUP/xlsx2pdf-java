@@ -59,12 +59,21 @@ public class DocxConverter {
      * @throws ConversionLimitException 쪽·시간 제한 초과 (메시지를 사용자에게 보여 줘도 됨)
      */
     public ConversionReport toPdf(File docx, File pdf) throws IOException {
+        return toPdf(docx, pdf, null);
+    }
+
+    /**
+     * 파일 → PDF 파일, 산출물 보호·생성 이력 적용 ({@link OutputOptions}). 실패하면 대상 파일을 만들지 않습니다.
+     *
+     * @param output null이면 보호·이력 없음
+     */
+    public ConversionReport toPdf(File docx, File pdf, OutputOptions output) throws IOException {
         Path tmp = Files.createTempFile(pdf.getAbsoluteFile().getParentFile().toPath(), "docx2pdf", ".tmp");
         try {
             ConversionReport report;
             try (InputStream in = Files.newInputStream(docx.toPath());
                  OutputStream out = Files.newOutputStream(tmp)) {
-                report = toPdf(in, out);
+                report = toPdf(in, out, output);
             }
             Files.move(tmp, pdf.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return report;
@@ -74,11 +83,17 @@ public class DocxConverter {
     }
 
     /** 스트림 → PDF 스트림 (스트림은 호출한 쪽에서 닫습니다) */
-    public ConversionReport toPdf(InputStream docx, final OutputStream pdf) throws IOException {
+    public ConversionReport toPdf(InputStream docx, OutputStream pdf) throws IOException {
+        return toPdf(docx, pdf, null);
+    }
+
+    /** 스트림 → PDF 스트림, 산출물 보호·생성 이력 적용 (output이 null이면 없음, 스트림은 호출한 쪽에서 닫습니다) */
+    public ConversionReport toPdf(InputStream docx, final OutputStream pdf, final OutputOptions output)
+            throws IOException {
         return engine.process(docx, XlsxSanitizer.Kind.DOCX, new XlsxToPdfConverter.Job() {
             @Override
             public void run(Path clean, ConversionReport report) throws IOException {
-                renderPdf(clean, pdf, report);
+                renderPdf(clean, pdf, report, output);
             }
         });
     }
@@ -188,7 +203,8 @@ public class DocxConverter {
     }
 
     /** 검사를 마친 docx → PDF (DocxReader로 읽고 DocxLayout으로 쪽 배치, DocxPaint로 쪽마다 그림) */
-    private void renderPdf(Path docx, OutputStream out, ConversionReport report) throws IOException {
+    private void renderPdf(Path docx, OutputStream out, ConversionReport report, final OutputOptions output)
+            throws IOException {
         try (final PDDocument doc = new PDDocument()) {
             final DocFonts fonts = engine.newDocFonts(doc, report);
             try {
@@ -216,6 +232,7 @@ public class DocxConverter {
                 if (title != null) {
                     info.setTitle(title);
                 }
+                PdfOutput.apply(doc, output);
                 doc.save(out);
             } finally {
                 fonts.close();
