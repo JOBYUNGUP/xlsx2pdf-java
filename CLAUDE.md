@@ -11,6 +11,10 @@
   - POI 버전을 올리거나 다른 라이브러리를 추가하지 말 것 (필요하면 먼저 물어볼 것)
   - LibreOffice 등 외부 프로그램 실행 금지 (운영 환경에서 사용 불가)
   - PDFBox 3.x로 올리지 말 것 (API가 다름)
+  - 의존 라이브러리(전이 의존성 포함)를 바꾸면 `licenses/`(LICENSE·NOTICE 원문)와 `THIRD-PARTY-NOTICES.md`도 함께 갱신
+    - 확인: `mvn dependency:list -DincludeScope=runtime`의 jar 목록이 THIRD-PARTY-NOTICES.md 표(이름·버전·원문 위치)와 일치해야 함
+    - 원문은 jar 안 `META-INF/LICENSE`·`NOTICE`를 꺼내 `licenses/<이름>-<버전>/`에 둠 (NOTICE 없는 Apache 2.0은 `licenses/LICENSE-2.0.txt`로 갈음)
+    - Apache 2.0이 아닌 라이선스는 추가 전에 먼저 물어볼 것 (현재 예외: curvesapi BSD-3, POI 의존성)
 - **POI 스키마는 경량판(poi-ooxml-schemas)만 사용 가능**
   - `org.openxmlformats.*` CT 클래스는 POI 자체가 쓰는 클래스만 사용
   - 차트·도형처럼 경량판에 없을 수 있는 부분은 XML 문자열/DOM으로 직접 읽음 (ChartPainter, Shapes, Dml 참고)
