@@ -45,6 +45,8 @@ final class DocxLayout {
         float descent;
         /** 쪽마다 값이 바뀌는 필드 (PAGE 등): 그릴 때 글자를 정함 */
         DocxModel.Field field;
+        /** 글자가 나온 문서 위치 (HTML data-loc) */
+        String loc;
         String align;     // 필드 글자 맞춤 (left)
 
         @Override
@@ -1885,6 +1887,7 @@ final class DocxLayout {
     private TextOp textOp(String text, float x, float y, float w, DocxProps.RunProps rp, String family,
             Color background) {
         TextOp t = new TextOp();
+        t.loc = curLoc;
         t.text = text;
         t.x = x;
         t.y = y;
@@ -2094,6 +2097,19 @@ final class DocxLayout {
 
     /** 문단 하나 배치. breakBefore: 이 줄 번호 앞에서 다음 쪽으로 (쪽 나눔 규칙 재시도) */
     ParaInfo paragraph(DocxModel.Para p, Flow f, int breakBefore) throws ConversionLimitException {
+        String outer = curLoc;   // 글상자 안 문단처럼 배치 중에 다른 문단을 배치해도 되돌림
+        curLoc = p.loc;
+        try {
+            return layoutParagraph(p, f, breakBefore);
+        } finally {
+            curLoc = outer;
+        }
+    }
+
+    /** 지금 배치하는 문단의 문서 위치 (글자 명령에 붙임) */
+    private String curLoc;
+
+    private ParaInfo layoutParagraph(DocxModel.Para p, Flow f, int breakBefore) throws ConversionLimitException {
         check();
         ParaInfo info = new ParaInfo();
         DocxProps.ParaProps pp = p.pp;

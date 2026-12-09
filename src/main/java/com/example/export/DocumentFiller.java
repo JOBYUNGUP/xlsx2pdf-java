@@ -12,7 +12,12 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.openxml4j.opc.PackageAccess;
+import org.apache.poi.openxml4j.opc.PackagePart;
+import org.apache.poi.poifs.crypt.HashAlgorithm;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
 
 /**
  * 양식 파일의 "출력 좌표"에 값을 넣어 산출물 파일을 만듭니다.
@@ -29,7 +34,10 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  * (PDF가 필요하면 결과를 각 변환기의 toPdf/convert에 OutputOptions와 함께 넘김).</li>
  * <li>엑셀: 셀 서식은 그대로 두고 값만 바꿉니다. 숫자·날짜 모양의 값은 숫자·날짜로 넣고
  * (셀 표시 형식이 텍스트 "@"이면 글자로), 앞에 0이 붙은 코드 값("007")은 글자로 넣습니다. null이면 값을 지웁니다.</li>
- * <li>좌표가 가리키는 시트가 없으면 오류입니다 (양식과 기준정보가 맞지 않음).</li>
+ * <li>워드: 문단·표 칸의 글자를 값으로 바꿉니다. 첫 글자 조각의 서식(글꼴·굵게·색 등)과 문단 서식은 유지하고,
+ * 표 칸은 첫 문단만 남깁니다. 값의 줄 바꿈(
+)은 줄 나눔, 탭(	)은 탭으로 넣습니다.</li>
+ * <li>좌표가 가리키는 시트·문단·표 칸이 양식에 없으면 오류입니다 (양식과 기준정보가 맞지 않음).</li>
  * </ul>
  * 스레드 안전합니다.
  */
@@ -85,6 +93,13 @@ public final class DocumentFiller {
                         fillXlsx(clean, todo, result, output);
                     }
                 });
+            case DOCX:
+                return engine.process(template, XlsxSanitizer.Kind.DOCX, new XlsxToPdfConverter.Job() {
+                    @Override
+                    public void run(Path clean, ConversionReport report) throws IOException {
+                        fillDocx(clean, todo, result, output);
+                    }
+                });
             default:
                 throw new XlsxSecurityException(format.prefix() + " 양식 채우기는 아직 지원하지 않습니다.");
         }
@@ -106,6 +121,44 @@ public final class DocumentFiller {
                 putXlsx(ed, l.getCell(), e.getValue());
             }
             ed.write(out, output);
+        }
+    }
+
+    /**
+     * docx: 본문 XML에서 위치의 글자를 바꾼 뒤(DocxFields), POI로 문서 속성·문서 보호를 넣어 저장.
+     * 검사를 마친 임시 파일을 READ_WRITE로 열지만 결과는 스트림에만 쓰고 패키지는 revert (임시 파일도 고치지 않음).
+     */
+    private static void fillDocx(Path clean, Map<FieldLocator, String> values, OutputStream out, OutputOptions output)
+            throws IOException {
+        OPCPackage pkg = DocumentValueReader.openPackage(clean, "docx", PackageAccess.READ_WRITE);
+        try {
+            PackagePart main = DocxReader.mainPart(pkg);
+            org.w3c.dom.Document dom = DocumentValueReader.docxMain(pkg);
+            DocxFields fields = new DocxFields(dom);
+            for (Map.Entry<FieldLocator, String> e : values.entrySet()) {
+                org.w3c.dom.Element el = fields.find(e.getKey());
+                if (el == null) {
+                    throw new XlsxSecurityException("양식에 없는 위치입니다: " + e.getKey());
+                }
+                DocxFields.setText(el, e.getValue());
+            }
+            byte[] xml = XlsxSanitizer.serialize(dom);
+            try (OutputStream o = main.getOutputStream()) {
+                o.write(xml);
+            }
+            XWPFDocument doc;
+            try {
+                doc = new XWPFDocument(pkg);
+            } catch (RuntimeException e) {
+                throw new XlsxSecurityException("docx 파일을 읽을 수 없습니다.", e);
+            }
+            OfficeOutput.provenance(doc, output);
+            if (output != null && output.isReadOnly()) {
+                doc.enforceReadonlyProtection(OfficeOutput.password(output), HashAlgorithm.sha512);
+            }
+            doc.write(out);
+        } finally {
+            pkg.revert();
         }
     }
 

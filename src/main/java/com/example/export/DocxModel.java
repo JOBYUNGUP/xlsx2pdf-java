@@ -22,6 +22,8 @@ final class DocxModel {
     /** 문단: 문단 속성, 글자 조각들, 번호 */
     static final class Para extends Block {
         DocxProps.ParaProps pp;
+        /** 본문 위치 ({@link FieldLocator} 문자열: 본문 문단이면 para[n], 표 안이면 바깥 표 칸, 그 밖은 null) */
+        String loc;
         /** 문단 기호 글자 속성 (빈 문단 높이, 번호 글자 바탕) */
         DocxProps.RunProps mark;
         final List<Inline> items = new ArrayList<Inline>();

@@ -196,6 +196,9 @@ final class DocxReader {
         Story story = new Story(main);
         DocxModel.Section current = null;
         List<DocxModel.Block> blocks = blocks(body, story, null, 0);
+        if (options.isHtmlFieldLocators()) {
+            locate(blocks);
+        }
         // 구역 나누기: 문단의 sectPr 로 끝나는 구역
         DocxModel.Section sec = new DocxModel.Section();
         for (DocxModel.Block b : blocks) {
@@ -221,6 +224,48 @@ final class DocxReader {
             notes(en, model.endnotes, "endnote");
         }
         return model;
+    }
+
+    /**
+     * 본문 블록에 위치 문자열 붙이기 ({@link FieldLocator}, HTML data-loc 용).
+     * 번호는 {@link DocxFields}와 같은 규칙: 본문 최상위 문단·표를 각각 1부터, 표는 행·칸 순서 (옛 가로 병합 칸 제외).
+     */
+    private static void locate(List<DocxModel.Block> blocks) {
+        int para = 0;
+        int table = 0;
+        for (DocxModel.Block b : blocks) {
+            if (b instanceof DocxModel.Para) {
+                ((DocxModel.Para) b).loc = FieldLocator.docxParagraph(++para).toString();
+            } else if (b instanceof DocxModel.Table) {
+                table++;
+                List<DocxModel.Row> rows = ((DocxModel.Table) b).rows;
+                for (int r = 0; r < rows.size(); r++) {
+                    List<DocxModel.Cell> cells = rows.get(r).cells;
+                    for (int c = 0; c < cells.size(); c++) {
+                        String loc = FieldLocator.docxTableCell(table, r + 1, c + 1).toString();
+                        locateAll(cells.get(c).blocks, loc, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 표 칸 안 모든 문단(안쪽 표 포함)에 같은 위치 */
+    private static void locateAll(List<DocxModel.Block> blocks, String loc, int depth) {
+        if (depth > 20) {
+            return;
+        }
+        for (DocxModel.Block b : blocks) {
+            if (b instanceof DocxModel.Para) {
+                ((DocxModel.Para) b).loc = loc;
+            } else if (b instanceof DocxModel.Table) {
+                for (DocxModel.Row row : ((DocxModel.Table) b).rows) {
+                    for (DocxModel.Cell cell : row.cells) {
+                        locateAll(cell.blocks, loc, depth + 1);
+                    }
+                }
+            }
+        }
     }
 
     private Document parseQuiet(PackagePart p) {
@@ -486,7 +531,7 @@ final class DocxReader {
     }
 
     /** mc:AlternateContent 에서 이해하는 Choice, 없으면 Fallback */
-    private static Element choose(Element ac) {
+    static Element choose(Element ac) {
         for (Element c : DocxXml.children(ac, "mc", "Choice")) {
             String req = c.getAttribute("Requires");
             boolean ok = true;
@@ -1291,7 +1336,7 @@ final class DocxReader {
     }
 
     /** 표의 행들 (내용 컨트롤 등에 싸인 행 포함) */
-    private static void rowsOf(Element e, List<Element> out, int depth) {
+    static void rowsOf(Element e, List<Element> out, int depth) {
         if (depth > 4) {
             return;
         }
@@ -1307,7 +1352,7 @@ final class DocxReader {
     }
 
     /** 행의 셀들 (내용 컨트롤 등에 싸인 셀 포함) */
-    private static void cellsOf(Element e, List<Element> out, int depth) {
+    static void cellsOf(Element e, List<Element> out, int depth) {
         if (depth > 4) {
             return;
         }

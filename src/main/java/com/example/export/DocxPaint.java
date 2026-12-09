@@ -174,6 +174,7 @@ final class DocxPaint {
         p.descent = t.descent;
         p.href = options.isHyperlinks() ? t.href : null;
         p.word = true;
+        p.loc = t.loc;
         if (g instanceof SvgGraphics2D && symbolFont(p.family)) {
             // HTML 은 글꼴을 넣지 않으므로 기호 글꼴 안 코드(F0xx)는 비슷한 유니코드 글자로
             StringBuilder sb = new StringBuilder();

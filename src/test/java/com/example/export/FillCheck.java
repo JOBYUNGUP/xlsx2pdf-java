@@ -57,6 +57,7 @@ final class FillCheck {
         FillCheck c = new FillCheck(converter, outDir);
         c.locators();
         c.xlsx();
+        c.docx();
         System.out.println("채우기 확인: 통과 " + c.passed + "건, 실패 " + c.failures.size() + "건");
         return c;
     }
@@ -204,6 +205,100 @@ final class FillCheck {
         new XlsxToHtmlConverter(converter).convert(template, html);
         String h = new String(Files.readAllBytes(html.toPath()), StandardCharsets.UTF_8);
         check(h.contains("data-loc=\"xlsx:결과!C2\"") && h.contains("data-loc=\"xlsx:결과!B2\""), "HTML data-loc", "");
+    }
+
+    // ================================================================== docx
+
+    private void docx() throws Exception {
+        File input = new File(dir, "input.docx");
+        File template = new File(dir, "template.docx");
+        writeDocx(input, new String[] {"평가서", "점수: 92"}, new String[][] {{"항목", "값"}, {"점수", "92.5"}, {"의견", "우수\t함"}});
+        writeDocx(template, new String[] {"결과 보고서", "(점수 자리)"}, new String[][] {{"항목", "값"}, {"점수", ""}, {"의견", "기존 첫 줄"}});
+
+        Map<String, FieldLocator> items = new LinkedHashMap<String, FieldLocator>();
+        items.put("title", FieldLocator.parse("docx:para[1]"));
+        items.put("score", FieldLocator.parse("docx:table[1]/row[2]/cell[2]"));
+        items.put("note", FieldLocator.parse("docx:table[1]/row[3]/cell[2]"));
+        items.put("none", FieldLocator.parse("docx:table[2]/row[1]/cell[1]"));
+        DocumentValueReader reader = new DocumentValueReader(converter);
+        Map<String, String> v = reader.read(input, items);
+        expect(v, "title", "평가서");
+        expect(v, "score", "92.5");
+        expect(v, "note", "우수\t함\n둘째 줄");
+        expect(v, "none", null);
+
+        Map<FieldLocator, String> out = new LinkedHashMap<FieldLocator, String>();
+        out.put(FieldLocator.parse("docx:para[2]"), "점수: " + v.get("score"));
+        out.put(FieldLocator.parse("docx:table[1]/row[2]/cell[2]"), v.get("score"));
+        out.put(FieldLocator.parse("docx:table[1]/row[3]/cell[2]"), "새 의견\n두 줄 <&>");
+        OutputOptions opts = new OutputOptions().setReadOnly(true).setOwnerPassword("pw").setCreator("user02")
+                .setCreatorSystem("평가시스템").setTraceId("REQ-0002");
+        File result = new File(dir, "result.docx");
+        new DocumentFiller(converter).fill(template, result, out, opts);
+
+        Map<String, FieldLocator> back = new LinkedHashMap<String, FieldLocator>();
+        back.put("p2", FieldLocator.parse("docx:para[2]"));
+        back.put("score", FieldLocator.parse("docx:table[1]/row[2]/cell[2]"));
+        back.put("note", FieldLocator.parse("docx:table[1]/row[3]/cell[2]"));
+        Map<String, String> r = reader.read(result, back);
+        expect(r, "p2", "점수: 92.5");
+        expect(r, "score", "92.5");
+        expect(r, "note", "새 의견\n두 줄 <&>");
+        try (org.apache.poi.xwpf.usermodel.XWPFDocument d = new org.apache.poi.xwpf.usermodel.XWPFDocument(
+                new java.io.FileInputStream(result))) {
+            org.apache.poi.xwpf.usermodel.XWPFRun run = d.getParagraphs().get(1).getRuns().get(0);
+            check(run.isBold() && "C00000".equalsIgnoreCase(run.getColor()), "docx 글자 서식 유지", "");
+            check(d.getTables().get(0).getRow(2).getCell(1).getParagraphs().size() == 1, "docx 칸 문단 하나로", "");
+            check(d.isEnforcedReadonlyProtection() && d.validateProtectionPassword("pw"), "docx 문서 보호", "");
+        }
+        ProvenanceInfo p = reader.readProvenance(result);
+        check("user02".equals(p.getCreator()) && "REQ-0002".equals(p.getTraceId()), "docx 생성 이력", p.toString());
+
+        try {
+            out.clear();
+            out.put(FieldLocator.parse("docx:para[99]"), "x");
+            new DocumentFiller(converter).fill(template, new File(dir, "bad.docx"), out, null);
+            fail("양식에 없는 문단이 통과됨");
+        } catch (XlsxSecurityException e) {
+            passed++;
+        }
+
+        File html = new File(dir, "template-docx.html");
+        new DocxConverter(converter).toHtml(template, html);
+        String h = new String(Files.readAllBytes(html.toPath()), StandardCharsets.UTF_8);
+        check(h.contains("data-loc=\"docx:para[1]\"") && h.contains("data-loc=\"docx:table[1]/row[3]/cell[2]\""),
+                "docx HTML data-loc", "");
+    }
+
+    /** 문단들(둘째 문단은 굵게·빨강) 뒤에 표 하나. 표 마지막 칸은 문단 두 개 */
+    private static void writeDocx(File f, String[] paras, String[][] table) throws Exception {
+        try (org.apache.poi.xwpf.usermodel.XWPFDocument d = new org.apache.poi.xwpf.usermodel.XWPFDocument()) {
+            for (int i = 0; i < paras.length; i++) {
+                org.apache.poi.xwpf.usermodel.XWPFRun r = d.createParagraph().createRun();
+                r.setText(paras[i]);
+                if (i == 1) {
+                    r.setBold(true);
+                    r.setColor("C00000");
+                }
+            }
+            org.apache.poi.xwpf.usermodel.XWPFTable t = d.createTable(table.length, 2);
+            for (int i = 0; i < table.length; i++) {
+                for (int j = 0; j < 2; j++) {
+                    org.apache.poi.xwpf.usermodel.XWPFTableCell c = t.getRow(i).getCell(j);
+                    String[] parts = table[i][j].split("\\t", -1);
+                    org.apache.poi.xwpf.usermodel.XWPFRun r = c.getParagraphs().get(0).createRun();
+                    r.setText(parts[0]);
+                    for (int k = 1; k < parts.length; k++) {
+                        r.addTab();
+                        r.setText(parts[k]);
+                    }
+                }
+            }
+            t.getRow(table.length - 1).getCell(1).addParagraph().createRun().setText("둘째 줄");
+            try (OutputStream o = new FileOutputStream(f)) {
+                d.write(o);
+            }
+        }
     }
 
     /** 평가값 입력 파일: 숫자, 날짜, 글자, 논리, 수식, 코드 값 */

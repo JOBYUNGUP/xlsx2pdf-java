@@ -772,6 +772,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
                 sb.append(" textLength=\"").append(num3(p.width)).append("\" lengthAdjust=\"spacingAndGlyphs\"");
             }
             transformAttr(sb, transform);
+            locAttr(sb, p.loc);
             sb.append('>');
             Html.text(sb, noBreak(p.text));
             sb.append("</text>");
@@ -780,6 +781,15 @@ final class SvgGraphics2D extends VectorGraphics2D {
             sb.append("</a>");
         }
         close();
+    }
+
+    /** 문서 위치 속성 (화면에서 고른 글자의 좌표를 알 수 있게) */
+    private static void locAttr(StringBuilder sb, String loc) {
+        if (loc != null) {
+            sb.append(" data-loc=\"");
+            Html.attr(sb, loc);
+            sb.append('"');
+        }
     }
 
     /** 링크 없는 글자: 같은 서식으로 바로 이어지면 text 요소 하나로 합침 */
@@ -796,6 +806,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
             tail.append(" fill-opacity=\"").append(Html.num(a)).append('"');
         }
         transformAttr(tail, transform);
+        locAttr(tail, p.loc);   // 위치가 다르면 key가 달라 다른 text 요소가 됨
         String clipId = clipId();
         String key = num3(p.baseline) + '|' + num3(p.size) + '|' + tail + '|' + clipId;
         Sink k = sink;

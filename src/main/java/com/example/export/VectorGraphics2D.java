@@ -85,6 +85,8 @@ abstract class VectorGraphics2D extends Graphics2D {
         String href;
         /** 단어별 배치(양쪽 맞춤 등)로 나눈 조각: 위치를 그대로 지켜야 함 */
         boolean word;
+        /** 글자가 나온 문서 위치 ({@link FieldLocator} 문자열, HTML의 data-loc. 없으면 null) */
+        String loc;
     }
 
     protected AffineTransform transform = new AffineTransform();
@@ -96,6 +98,8 @@ abstract class VectorGraphics2D extends Graphics2D {
     protected Composite composite = AlphaComposite.SrcOver;
     protected Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
     protected RenderingHints hints = new RenderingHints(null);
+    /** 지금 그리는 내용의 문서 위치 (SVG 출력에서 data-loc으로 표시, PDF 출력은 무시) */
+    protected String locator;
 
     protected VectorGraphics2D() {
         hints.put(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
@@ -113,6 +117,12 @@ abstract class VectorGraphics2D extends Graphics2D {
         composite = o.composite;
         font = o.font;
         hints = (RenderingHints) o.hints.clone();
+        locator = o.locator;
+    }
+
+    /** 이후 그리는 글자의 문서 위치 ({@link FieldLocator} 문자열, null이면 없음). create한 복사본에 이어짐 */
+    void setLocator(String loc) {
+        this.locator = loc;
     }
 
     // ------------------------------------------------------------------ 출력 (하위 클래스)
@@ -600,6 +610,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         t.descent = descent;
         t.href = href;
         t.word = emittingWord;
+        t.loc = locator;
         doText(t);
     }
 

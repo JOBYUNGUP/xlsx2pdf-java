@@ -667,7 +667,7 @@ public class XlsxSanitizer {
     }
 
     /** DOM → XML 바이트 (외부 DTD·스타일시트 접근 금지) */
-    private static byte[] serialize(Document doc) throws IOException {
+    static byte[] serialize(Document doc) throws IOException {
         try {
             TransformerFactory tf = TransformerFactory.newInstance();
             tf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
@@ -679,7 +679,7 @@ public class XlsxSanitizer {
             t.transform(new DOMSource(doc), new StreamResult(out));
             return out.toByteArray();
         } catch (Exception ex) {
-            throw new IOException("관계 파일 저장 실패", ex);
+            throw new IOException("XML 저장 실패", ex);
         }
     }
 
