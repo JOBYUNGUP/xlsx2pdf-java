@@ -31,6 +31,13 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 | `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
 | `PptxConverter` | ○ | PowerPoint(pptx) → PDF·HTML (슬라이드 하나 = PDF 한 쪽 / HTML의 SVG 하나) (5.5 참고) |
 | `DocxConverter` | ○ | Word(docx) → PDF·HTML (Word 쪽 나누기 그대로, HTML은 쪽마다 SVG 하나) (5.6 참고) |
+| `PdfConverter` | ○ | PDF → HTML (쪽 그림 + 투명 글자 층, 위치 표시) (5.7 참고) |
+| `FieldLocator` | ○ | 문서 안 위치(셀·표 칸·문단·도형·PDF 영역·양식 필드)를 나타내는 문자열 값 (5.7 참고) |
+| `DocumentValueReader` | ○ | 입력 파일의 좌표에서 값 꺼내기, 생성 이력 읽기 (5.7 참고) |
+| `DocumentFiller` | ○ | 양식 파일의 좌표에 값 넣어 산출물 만들기 (5.7 참고) |
+| `OutputOptions`, `ProvenanceInfo` | ○ | 산출물 보호(편집 보호·PDF 인쇄 금지)와 생성 이력 |
+| `PdfOcrProvider` | ○ | 스캔 PDF 글자 인식 연결 지점 (OCR 자체는 미포함) |
+| `PdfSanitizer`, `PdfFields`, `PdfFontMapper`, `PdfOutput`, `OfficeOutput`, `FieldValues`, `DocxFields`, `PptxFields` | | PDF 검사·읽기·쓰기, 보호·이력 적용, 형식별 위치 찾기 |
 | `DocxReader`, `DocxModel`, `DocxStyles`, `DocxProps`, `DocxNumbering`, `DocxXml` | | docx 읽기 (스타일 상속, 번호 매기기, 표·글상자·그림·도형·각주·미주·머리글/바닥글) |
 | `DocxLayout`, `DocxPaint` | | Word 규칙으로 줄·쪽 배치 (줄 높이, 간격, 표 행 나눔, 떠 있는 개체 배치, 구역·단) 후 그리기 |
 | `SlideRenderer`, `SlideText`, `SlideTable`, `SlidePaint`, `SlideDiagram` | | 슬라이드 그리기 (POI 그리기 + PowerPoint 글자 배치·색·그라데이션·표·SmartArt 보정) |
@@ -360,6 +367,69 @@ word.toPdf(inputStream, outputStream);                                          
   Word는 위치를 0.12pt 단위로 반올림하므로 쪽 끝에 0.2pt 차이로 걸린 표 행은 다른 쪽으로 갈 수 있습니다.
 - HTML: 파일 하나로 완결(그림은 data URI), 외부 주소를 읽지 않고 스크립트가 없습니다. 기호 글꼴 글자는 비슷한 유니코드 글자로 바꿉니다.
 - 설정: `maxPages`, `timeoutSeconds`, `maxCells`(문단·글자 조각 수 상한), `maxImages`, `maxImagePixels`, `renderCharts`, `renderVectorImages`, `hyperlinks`, `fontSubstitutes`, `documentTitle`이 적용됩니다.
+
+### 5.7 평가값 추출·양식 채우기 (응용 시스템 연동)
+
+응용 시스템이 맡는 것: 좌표 기준정보 저장, 화면, 업무 흐름. 라이브러리가 맡는 것: 위치 표현, HTML 위치 표시, 값 추출, 값 채우기, 보호·이력.
+
+**좌표 (`FieldLocator`)** — 문자열로 DB에 그대로 저장합니다 (`FieldLocator.parse(s)`로 되읽고, 잘못된 형식은 한국어 예외).
+
+| 형식 | 예 | 뜻 |
+|---|---|---|
+| xlsx | `xlsx:평가표!B3` | 시트·셀 |
+| docx | `docx:table[1]/row[2]/cell[3]`, `docx:para[5]` | 본문 표·행·칸 (1부터), 본문 문단 번호 |
+| pptx | `pptx:slide[2]/shape[4]`, `pptx:slide[2]/shape[5]/row[2]/cell[2]` | 슬라이드 번호(숨긴 슬라이드 포함)·도형 ID·표 칸 |
+| pdf | `pdf:page[1]/rect(60,90,200,30)`, `pdf:field(name)` | 쪽·영역(pt, 왼쪽 위 기준), 양식 필드 이름 |
+
+**기준정보 테이블 예** (응용 시스템)
+
+| 평가항목 ID | 입력 좌표 (값 파일) | 출력 좌표 (양식) |
+|---|---|---|
+| SCORE_01 | `xlsx:점수!C5` | `docx:table[1]/row[2]/cell[3]` |
+| NAME | `pdf:field(name)` | `pptx:slide[1]/shape[3]` |
+
+**화면에서 위치 고르기** — HTML 변환 결과의 요소에 `data-loc` 속성이 있습니다 (`ConversionOptions.htmlFieldLocators`, 기본 켬).
+xlsx는 `<td>`, docx는 SVG 글자, pptx는 도형·표 칸 글자, PDF는 글자 조각과 양식 필드 상자에 붙습니다.
+화면 스크립트에서 클릭한 요소부터 위로 올라가며 `data-loc`를 찾아 저장하면 됩니다.
+PDF에서 임의 영역을 고르려면 끌어 그린 사각형을 쪽 요소(`div.pg`, `data-page`·`data-w`·`data-h`는 pt)에 대한 비율로 pt로 바꿔 `FieldLocator.pdfRect(쪽, x, y, w, h)`를 만듭니다.
+
+```javascript
+el.addEventListener('click', e => {
+  const t = e.target.closest('[data-loc]');
+  if (t) saveLocator(itemId, t.dataset.loc);   // 응용 시스템 저장
+});
+```
+
+**값 파일 → 산출물**
+
+```java
+DocumentValueReader reader = new DocumentValueReader(pdf);           // 변환기 싱글톤 공유
+Map<String, FieldLocator> in = ...;                                    // 평가항목 ID → 입력 좌표
+Map<String, String> values = reader.read(new File("평가값.xlsx"), in);  // ID → 값 (없으면 null)
+
+Map<FieldLocator, String> out = ...;                                   // 출력 좌표 → 값 (화면 직접 입력 값도 여기에)
+OutputOptions opt = new OutputOptions()
+        .setReadOnly(true).setNoPrint(true)                            // 인쇄 금지는 PDF만
+        .setOwnerPassword("관리자 암호")                                // 없으면 무작위
+        .setCreator("user01").setCreatorSystem("평가시스템").setTraceId("REQ-0001");
+new DocumentFiller(pdf).fill(new File("양식.docx"), new File("산출물.docx"), out, opt);
+new DocxConverter(pdf).toPdf(new File("산출물.docx"), new File("산출물.pdf"), opt);   // 첨부용 PDF
+
+ProvenanceInfo p = reader.readProvenance(new File("산출물.pdf"));       // 생성 이력 확인
+```
+
+- 값은 표시 형식과 상관없는 기준 문자열입니다: 숫자 `1234.5`, 날짜 `2026-12-09`(시각이 있으면 `2026-12-09 13:05:00`), 논리 `TRUE`/`FALSE`.
+  엑셀 양식에 넣을 때는 숫자·날짜로 바꿔 셀 서식을 유지합니다 (텍스트 서식 셀, `007` 같은 앞자리 0은 글자 그대로).
+- Word·PowerPoint에 넣을 때는 첫 글자 조각의 서식을 유지하고, 값의 줄 바꿈은 줄 나눔(Word)·새 문단(PowerPoint)입니다.
+- PDF 양식 필드에 한글을 넣으면 기본 글꼴을 양식에 넣어 표시합니다. `setFlattenForm(true)`면 필드를 일반 내용으로 바꿉니다.
+  PDF 영역에는 글자를 영역 크기에 맞춰(최대 12pt) 그립니다.
+- 보호: xlsx 시트·통합 문서 보호 + 읽기 전용 권장, docx 읽기 전용 보호, pptx 쓰기 암호, PDF 암호화 권한(인쇄·복사·수정 금지, AES-128).
+  Office 형식에는 인쇄 금지 기능이 없습니다. 편집 보호는 암호를 아는 사용자가 풀 수 있는 수준이며 암호화가 아닙니다.
+- 생성 이력: Office는 문서 속성(만든 이, 사용자 지정 속성 `GeneratedBy`·`CreatorId`·`TraceId`·`GeneratedAt`), PDF는 문서 정보와 XMP.
+- 입력·양식 파일은 모두 보안 검사를 거칩니다. PDF는 자바스크립트·실행·외부 전송 동작, 열 때 URI, 내장 파일, XFA, 열기 암호를 거부하고,
+  권한 암호가 걸린 PDF(이 모듈의 보호 산출물 등)는 값 읽기만 되고 양식으로는 쓸 수 없습니다.
+- **스캔한 PDF의 글자 인식(OCR)은 포함하지 않습니다** (Apache 2.0 순수 Java OCR이 없음). 사내 OCR을 `PdfOcrProvider`로 연결하면
+  글자가 없는 PDF 영역을 300dpi 그림으로 넘겨받아 인식합니다: `reader.setOcrProvider(img -> ocrService.read(img));`
 
 ## 6. 지원 범위
 

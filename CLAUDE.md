@@ -27,7 +27,7 @@
 - 사용자에게 보여 줄 예외 메시지는 한국어, 내부 정보(경로·스택) 노출 금지
 
 ## 코드 규칙
-- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter, PptxConverter, DocxConverter)
+- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter, PptxConverter, DocxConverter, PdfConverter, FieldLocator, DocumentValueReader, DocumentFiller, OutputOptions, ProvenanceInfo, PdfOcrProvider)
 - 나머지 클래스는 package-private 유지
 - 주석·로그·예외 메시지는 한국어
 - 좌표 단위는 pt, 쪽 좌표는 왼쪽 위 기준 (Canvas가 PDF 좌표로 변환)
@@ -49,6 +49,9 @@
   - HTML 속성으로 받은 XML 조각은 DOCTYPE 거부 + 스키마 검사(validate) 후에만 사용
 - docx 변경 후에는 `samples\document.docx`, `samples\document2.docx`(make-docx-sample*.ps1로 생성)를 PDF·HTML로 변환해 Word "PDF로 저장"(docx-pdf.ps1) 결과와 줄 기준선·쪽 나누기를 비교
 - pptx 변경 후에는 `samples\slides.pptx`(make-pptx-sample.ps1로 생성)를 PDF·HTML로 변환해 PowerPoint "PDF로 저장"(pptx-pdf.ps1) 결과와 비교
+- 값 추출·양식 채우기 변경 후에는 FillCheck(SampleRunner에서 실행)로 형식별 추출 → 채우기 → 다시 읽기, 보호·이력, HTML data-loc 확인
+  - 보호 변경 시 산출물을 Excel·Word·PowerPoint·Acrobat에서 열어 보호 인식, 틀린 암호 거부를 직접 확인
+- PDF 입력은 PdfSanitizer(자바스크립트·실행 동작·내장 파일·XFA·열기 암호 거부)를 먼저 통과, 글꼴은 PdfFontMapper로 설정 폴더에서만
 - 보안 관련 변경 후에는 거부되어야 하는 샘플(매크로, 외부 연결, XXE, zip bomb 등)이 계속 거부되는지 확인
 
 ## 알려진 한계 (개선 후보)
@@ -57,4 +60,5 @@
 - HTML 왕복에서 복원 안 됨: 숨긴 행·열 내용, 조건부 서식 규칙·데이터 막대·아이콘, 차트·도형(그림으로 바뀜)
 - pptx: 차트 그림 영역·범례 간격, 글자 그림자 등 효과, normAutofit 실행 중 축소, SmartArt 안 그림
 - docx: SmartArt, VML 선·그룹, 세로 쓰기 글상자, 수식(글자만), 메모, 필드 다시 계산, 오른쪽→왼쪽 문서
+- 스캔 PDF 글자 인식(OCR)은 미포함 (PdfOcrProvider 확장 지점만), PDF 영역 채우기는 회전한 쪽 미지원
 - 샘플로 확인하지 못한 기능: 도형 그룹, 그림 회전·자르기, 음수 데이터 막대, x14 전용 아이콘 집합, WMF
