@@ -16,6 +16,9 @@ import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackagePart;
 import org.apache.poi.poifs.crypt.HashAlgorithm;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -122,12 +125,49 @@ public final class DocumentFiller {
                         }
                     }
                 });
+            case PDF:
+                final XlsxToPdfConverter eng = engine;
+                return PdfSanitizer.process(engine, template, true, new PdfSanitizer.Job() {
+                    @Override
+                    public void run(PDDocument doc, ConversionReport report) throws IOException {
+                        fillPdf(doc, todo, eng, output);
+                        PdfOutput.apply(doc, output);
+                        doc.save(result);
+                    }
+                });
             default:
-                throw new XlsxSecurityException(format.prefix() + " 양식 채우기는 아직 지원하지 않습니다.");
+                throw new XlsxSecurityException(format.prefix() + " 양식 채우기는 지원하지 않습니다.");
         }
     }
 
     // ================================================================== 형식별
+
+    /** pdf: 양식 필드에 값 넣기(선택: 평탄화), 영역에는 글자 그리기 */
+    private static void fillPdf(PDDocument doc, Map<FieldLocator, String> values, XlsxToPdfConverter engine,
+            OutputOptions output) throws IOException {
+        PDType0Font font = null;
+        boolean anyField = false;
+        for (Map.Entry<FieldLocator, String> e : values.entrySet()) {
+            FieldLocator l = e.getKey();
+            if (l.getKind() == FieldLocator.Kind.FIELD) {
+                if (!PdfFields.setField(doc, l, e.getValue(), engine.fontRegistry(), engine.defaultFamily())) {
+                    throw new XlsxSecurityException("양식에 없는 필드입니다: " + l.getFieldName());
+                }
+                anyField = true;
+            } else {
+                if (font == null) {
+                    font = PdfFields.regionFont(doc, engine.fontRegistry(), engine.defaultFamily());
+                }
+                PdfFields.drawInRect(doc, l, e.getValue(), font);
+            }
+        }
+        PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+        if (form != null && output != null && output.isFlattenForm()) {
+            form.flatten();
+        } else if (form != null && anyField) {
+            form.setNeedAppearances(false);   // 만든 모양 그대로 표시
+        }
+    }
 
     /** xlsx: 셀 값 넣기 → 보호·이력 적용해 저장 */
     private static void fillXlsx(Path clean, Map<FieldLocator, String> values, OutputStream out, OutputOptions output)

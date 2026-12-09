@@ -13,6 +13,7 @@ import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackagePart;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -43,6 +44,8 @@ public final class DocumentValueReader {
     public static final int MAX_ITEMS = 10000;
 
     private final XlsxToPdfConverter engine;
+    /** 스캔 PDF 영역 글자 인식 (없으면 null: 글자가 없는 영역은 null 값) */
+    private volatile PdfOcrProvider ocr;
 
     /** @param engine 애플리케이션에서 하나만 만들어 쓰는 변환기 (설정·제한·동시 실행 수를 공유) */
     public DocumentValueReader(XlsxToPdfConverter engine) {
@@ -50,6 +53,15 @@ public final class DocumentValueReader {
             throw new IllegalArgumentException("변환기가 없습니다.");
         }
         this.engine = engine;
+    }
+
+    /**
+     * 스캔한 PDF용 글자 인식 연결 (이 모듈은 OCR을 포함하지 않음). PDF 영역에서 글자를 찾지 못하면 영역 그림을 넘깁니다.
+     * null이면 끔.
+     */
+    public DocumentValueReader setOcrProvider(PdfOcrProvider provider) {
+        this.ocr = provider;
+        return this;
     }
 
     /**
@@ -105,8 +117,20 @@ public final class DocumentValueReader {
                     }
                 });
                 break;
+            case PDF:
+                final PdfOcrProvider o = ocr;
+                final long maxPx = engine.options().getMaxImagePixels();
+                PdfSanitizer.process(engine, input, false, new PdfSanitizer.Job() {
+                    @Override
+                    public void run(PDDocument doc, ConversionReport report) throws IOException {
+                        for (Map.Entry<String, FieldLocator> e : todo.entrySet()) {
+                            out.put(e.getKey(), readPdf(doc, e.getValue(), o, maxPx));
+                        }
+                    }
+                });
+                break;
             default:
-                throw new XlsxSecurityException(format.prefix() + " 파일의 값 추출은 아직 지원하지 않습니다.");
+                throw new XlsxSecurityException(format.prefix() + " 파일의 값 추출은 지원하지 않습니다.");
         }
         return Collections.unmodifiableMap(out);
     }
@@ -155,14 +179,44 @@ public final class DocumentValueReader {
                         }
                     });
                     break;
+                case PDF:
+                    PdfSanitizer.process(engine, in, false, new PdfSanitizer.Job() {
+                        @Override
+                        public void run(PDDocument doc, ConversionReport report) {
+                            result[0] = PdfOutput.readProvenance(doc);
+                        }
+                    });
+                    break;
                 default:
-                    throw new XlsxSecurityException(f.prefix() + " 파일의 생성 이력 읽기는 아직 지원하지 않습니다.");
+                    throw new XlsxSecurityException(f.prefix() + " 파일의 생성 이력 읽기는 지원하지 않습니다.");
             }
         }
         return result[0];
     }
 
     // ================================================================== 형식별
+
+    /** pdf: 양식 필드 값, 또는 영역 글자 (영역에 글자가 없으면 OCR 연결이 있을 때 인식) */
+    private static String readPdf(PDDocument doc, FieldLocator l, PdfOcrProvider ocr, long maxPx) throws IOException {
+        if (l.getKind() == FieldLocator.Kind.FIELD) {
+            return PdfFields.fieldText(doc, l);
+        }
+        if (l.getIndex() > doc.getNumberOfPages()) {
+            return null;
+        }
+        String t = PdfFields.regionText(doc, l);
+        if (t == null && ocr != null) {
+            java.awt.image.BufferedImage img = PdfFields.regionImage(doc, l, maxPx);
+            if (img != null) {
+                t = ocr.recognize(img);
+                t = t == null ? null : t.trim();
+                if (t != null && (t.isEmpty() || t.length() > PdfFields.MAX_TEXT)) {
+                    t = t.isEmpty() ? null : t.substring(0, PdfFields.MAX_TEXT);
+                }
+            }
+        }
+        return t;
+    }
 
     /** xlsx: 시트·셀의 원래 값 (수식은 저장된 계산 결과) */
     private static void readXlsx(Path clean, Map<String, FieldLocator> items, Map<String, String> out)

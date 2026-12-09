@@ -45,9 +45,21 @@ public final class OutputOptions {
     private String creatorSystem;
     private String traceId;
     private Date createdAt;
+    private boolean flattenForm;
 
     /** 보호·이력 모두 없음 */
     public OutputOptions() {
+    }
+
+    /** PDF 양식 채우기 후 양식 필드를 평탄화할지 (필드가 일반 내용으로 바뀌어 더는 고칠 수 없음, PDF만) */
+    public boolean isFlattenForm() {
+        return flattenForm;
+    }
+
+    /** @see #isFlattenForm() */
+    public OutputOptions setFlattenForm(boolean flattenForm) {
+        this.flattenForm = flattenForm;
+        return this;
     }
 
     /** 편집 보호 */

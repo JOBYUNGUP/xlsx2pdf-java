@@ -84,6 +84,8 @@ public class XlsxToPdfConverter {
         this.defaultFamily = family;
         this.permits = new Semaphore(Math.max(1, options.getMaxConcurrent()), true);
         this.workRoot = Files.createDirectories(Paths.get(System.getProperty("java.io.tmpdir"), "xlsx2pdf"));
+        // PDF 입력의 넣어지지 않은 글꼴도 설정한 글꼴 폴더에서만 찾게 (PDFBox 기본은 시스템 글꼴 폴더 전체를 훑음)
+        PdfFontMapper.install(fonts, family);
     }
 
     /** 실제로 사용하는 기본 글꼴 이름 */
@@ -204,6 +206,11 @@ public class XlsxToPdfConverter {
     /** 서버 글꼴 목록 (다른 형식 변환기와 공유) */
     FontRegistry fontRegistry() {
         return fonts;
+    }
+
+    /** 기본 글꼴 이름 (설치 확인을 마친 이름) */
+    String defaultFamily() {
+        return defaultFamily;
     }
 
     /** 설정 */

@@ -59,6 +59,7 @@ final class FillCheck {
         c.xlsx();
         c.docx();
         c.pptx();
+        c.pdf();
         System.out.println("채우기 확인: 통과 " + c.passed + "건, 실패 " + c.failures.size() + "건");
         return c;
     }
@@ -299,6 +300,209 @@ final class FillCheck {
             try (OutputStream o = new FileOutputStream(f)) {
                 d.write(o);
             }
+        }
+    }
+
+    // ================================================================== pdf
+
+    private void pdf() throws Exception {
+        File input = new File(dir, "input.pdf");
+        File template = new File(dir, "template.pdf");
+        writePdf(input, "점수 91.5", "홍길동", true);
+        writePdf(template, "", "", false);
+        Map<String, FieldLocator> items = new LinkedHashMap<String, FieldLocator>();
+        items.put("rect", FieldLocator.parse("pdf:page[1]/rect(60,90,200,30)"));
+        items.put("name", FieldLocator.parse("pdf:field(name)"));
+        items.put("ok", FieldLocator.parse("pdf:field(ok)"));
+        items.put("nope", FieldLocator.parse("pdf:field(none)"));
+        DocumentValueReader reader = new DocumentValueReader(converter);
+        Map<String, String> v = reader.read(input, items);
+        expect(v, "rect", "점수 91.5");
+        expect(v, "name", "홍길동");
+        expect(v, "ok", "TRUE");
+        expect(v, "nope", null);
+
+        // OCR 연결: 글자 없는 영역에서만 불림
+        final int[] calls = {0};
+        reader.setOcrProvider(new PdfOcrProvider() {
+            @Override
+            public String recognize(java.awt.image.BufferedImage img) {
+                calls[0]++;
+                return img.getWidth() > 0 ? "인식값" : null;
+            }
+        });
+        Map<String, FieldLocator> blank = new LinkedHashMap<String, FieldLocator>();
+        blank.put("r", FieldLocator.parse("pdf:page[1]/rect(300,500,100,40)"));
+        blank.put("t", items.get("rect"));
+        Map<String, String> ov = reader.read(input, blank);
+        expect(ov, "r", "인식값");
+        expect(ov, "t", "점수 91.5");
+        check(calls[0] == 1, "OCR은 빈 영역에서만", "calls=" + calls[0]);
+        reader.setOcrProvider(null);
+
+        Map<FieldLocator, String> out = new LinkedHashMap<FieldLocator, String>();
+        out.put(FieldLocator.parse("pdf:page[1]/rect(60,90,200,30)"), "결과 " + v.get("rect"));
+        out.put(FieldLocator.parse("pdf:field(name)"), v.get("name"));
+        out.put(FieldLocator.parse("pdf:field(ok)"), v.get("ok"));
+        File result = new File(dir, "result.pdf");
+        OutputOptions opts = new OutputOptions().setReadOnly(true).setNoPrint(true).setOwnerPassword("pw4")
+                .setCreator("user04").setTraceId("REQ-0004");
+        new DocumentFiller(converter).fill(template, result, out, opts);
+        Map<String, String> r = reader.read(result, items);
+        expect(r, "rect", "결과 점수 91.5");
+        expect(r, "name", "홍길동");
+        expect(r, "ok", "TRUE");
+        ProvenanceInfo p = reader.readProvenance(result);
+        check("user04".equals(p.getCreator()) && "REQ-0004".equals(p.getTraceId()), "pdf 생성 이력", p.toString());
+        try (org.apache.pdfbox.pdmodel.PDDocument d = org.apache.pdfbox.pdmodel.PDDocument.load(result)) {
+            org.apache.pdfbox.pdmodel.encryption.AccessPermission ap = d.getCurrentAccessPermission();
+            check(d.isEncrypted() && !ap.canPrint() && !ap.canModify(), "pdf 인쇄·수정 금지", "");
+        }
+        // 보호된 산출물은 양식으로 거부
+        rejectFill(result, "보호된 PDF 양식");
+
+        // 평탄화
+        File flat = new File(dir, "flat.pdf");
+        new DocumentFiller(converter).fill(template, flat, out, new OutputOptions().setFlattenForm(true));
+        try (org.apache.pdfbox.pdmodel.PDDocument d = org.apache.pdfbox.pdmodel.PDDocument.load(flat)) {
+            org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm f = d.getDocumentCatalog().getAcroForm();
+            check(f == null || f.getFields().isEmpty(), "pdf 평탄화", "");
+            String txt = new org.apache.pdfbox.text.PDFTextStripper().getText(d);
+            check(txt.contains("홍길동"), "평탄화 후 값 표시", txt);
+        }
+
+        // 거부 샘플: 자바스크립트, 열기 암호, PDF 아님
+        File js = new File(dir, "js.pdf");
+        try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            d.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            d.getDocumentCatalog().setOpenAction(
+                    new org.apache.pdfbox.pdmodel.interactive.action.PDActionJavaScript("app.alert(1)"));
+            d.save(js);
+        }
+        rejectRead(js, "자바스크립트 PDF");
+        File uri = new File(dir, "uri.pdf");
+        try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            d.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            org.apache.pdfbox.pdmodel.interactive.action.PDActionURI a =
+                    new org.apache.pdfbox.pdmodel.interactive.action.PDActionURI();
+            a.setURI("http://example.invalid/");
+            d.getDocumentCatalog().setOpenAction(a);
+            d.save(uri);
+        }
+        rejectRead(uri, "열 때 URI PDF");
+        File enc = new File(dir, "enc.pdf");
+        try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            d.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            d.protect(new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("o", "u",
+                    new org.apache.pdfbox.pdmodel.encryption.AccessPermission()));
+            d.save(enc);
+        }
+        rejectRead(enc, "열기 암호 PDF");
+        File fake = new File(dir, "fake.pdf");
+        Files.write(fake.toPath(), "hello".getBytes(StandardCharsets.UTF_8));
+        rejectRead(fake, "PDF 아닌 파일");
+
+        // HTML
+        File html = new File(dir, "input-pdf.html");
+        new PdfConverter(converter).toHtml(input, html);
+        String h = new String(Files.readAllBytes(html.toPath()), StandardCharsets.UTF_8);
+        check(h.contains("data-loc=\"pdf:field(name)\"") && h.contains("data-page=\"1\""), "pdf HTML 필드", "");
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("data-loc=\"(pdf:page\\[1\\]/rect\\([^\"]*\\))\"[^>]*>점수").matcher(h);
+        check(m.find(), "pdf HTML 글자 data-loc", "");
+        if (m.find(0)) {
+            Map<String, FieldLocator> one = new LinkedHashMap<String, FieldLocator>();
+            one.put("x", FieldLocator.parse(m.group(1)));
+            String back = reader.read(input, one).get("x");
+            check(back != null && back.startsWith("점수"), "HTML 좌표로 다시 읽기", String.valueOf(back));
+        }
+    }
+
+    private void rejectRead(File f, String what) throws Exception {
+        Map<String, FieldLocator> items = new LinkedHashMap<String, FieldLocator>();
+        items.put("a", FieldLocator.parse("pdf:page[1]/rect(0,0,10,10)"));
+        try {
+            new DocumentValueReader(converter).read(f, items);
+            fail(what + "가 통과됨");
+        } catch (XlsxSecurityException e) {
+            passed++;
+        }
+    }
+
+    private void rejectFill(File f, String what) throws Exception {
+        Map<FieldLocator, String> v = new LinkedHashMap<FieldLocator, String>();
+        v.put(FieldLocator.parse("pdf:field(name)"), "x");
+        try {
+            new DocumentFiller(converter).fill(f, new File(dir, "bad.pdf"), v, null);
+            fail(what + "가 통과됨");
+        } catch (XlsxSecurityException e) {
+            passed++;
+        }
+    }
+
+    /** A4 한 쪽: (60,100) 근처 글자, 글자 필드 name, 확인란 ok */
+    private void writePdf(File f, String text, String name, boolean checked) throws Exception {
+        try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            org.apache.pdfbox.pdmodel.PDPage page =
+                    new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+            d.addPage(page);
+            org.apache.pdfbox.pdmodel.font.PDType0Font font = org.apache.pdfbox.pdmodel.font.PDType0Font.load(d,
+                    new File("C:/Windows/Fonts/malgun.ttf"));
+            float H = page.getMediaBox().getHeight();
+            if (!text.isEmpty()) {
+                try (org.apache.pdfbox.pdmodel.PDPageContentStream cs =
+                        new org.apache.pdfbox.pdmodel.PDPageContentStream(d, page)) {
+                    cs.beginText();
+                    cs.setFont(font, 12);
+                    cs.newLineAtOffset(62, H - 108);
+                    cs.showText(text);
+                    cs.endText();
+                }
+            }
+            org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm form =
+                    new org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm(d);
+            d.getDocumentCatalog().setAcroForm(form);
+            org.apache.pdfbox.pdmodel.PDResources dr = new org.apache.pdfbox.pdmodel.PDResources();
+            dr.put(org.apache.pdfbox.cos.COSName.getPDFName("Helv"),
+                    org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA);
+            form.setDefaultResources(dr);
+            form.setDefaultAppearance("/Helv 0 Tf 0 g");
+            org.apache.pdfbox.pdmodel.interactive.form.PDTextField tf =
+                    new org.apache.pdfbox.pdmodel.interactive.form.PDTextField(form);
+            tf.setPartialName("name");
+            tf.setDefaultAppearance("/Helv 12 Tf 0 g");
+            form.getFields().add(tf);
+            org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget w = tf.getWidgets().get(0);
+            w.setRectangle(new org.apache.pdfbox.pdmodel.common.PDRectangle(60, H - 200, 200, 24));
+            w.setPage(page);
+            page.getAnnotations().add(w);
+            org.apache.pdfbox.pdmodel.interactive.form.PDCheckBox cb =
+                    new org.apache.pdfbox.pdmodel.interactive.form.PDCheckBox(form);
+            cb.setPartialName("ok");
+            form.getFields().add(cb);
+            org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget cw = cb.getWidgets().get(0);
+            cw.setRectangle(new org.apache.pdfbox.pdmodel.common.PDRectangle(60, H - 240, 14, 14));
+            cw.setPage(page);
+            cw.setAppearanceState("Off");
+            org.apache.pdfbox.cos.COSDictionary ap = new org.apache.pdfbox.cos.COSDictionary();
+            org.apache.pdfbox.cos.COSDictionary n = new org.apache.pdfbox.cos.COSDictionary();
+            n.setItem("Yes", new org.apache.pdfbox.pdmodel.common.PDStream(d).getCOSObject());
+            n.setItem("Off", new org.apache.pdfbox.pdmodel.common.PDStream(d).getCOSObject());
+            ap.setItem(org.apache.pdfbox.cos.COSName.N, n);
+            cw.getCOSObject().setItem(org.apache.pdfbox.cos.COSName.AP, ap);
+            page.getAnnotations().add(cw);
+            if (!name.isEmpty()) {
+                tf.setValue("x");   // Helvetica로 모양을 먼저 만든 뒤 한글은 PDFBox 기본 방식 대신 아래처럼
+            }
+            d.save(f);
+        }
+        if (!name.isEmpty() || checked) {
+            Map<FieldLocator, String> v = new LinkedHashMap<FieldLocator, String>();
+            v.put(FieldLocator.parse("pdf:field(name)"), name);
+            v.put(FieldLocator.parse("pdf:field(ok)"), checked ? "TRUE" : "FALSE");
+            File tmp = new File(dir, "pdf-tmp.pdf");
+            new DocumentFiller(converter).fill(f, tmp, v, null);
+            Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
