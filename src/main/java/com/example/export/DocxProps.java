@@ -25,6 +25,7 @@ final class DocxProps {
 
     // ------------------------------------------------------------------ 테두리
 
+    /** 테두리 선 (모양, 굵기 pt, 색, 글자와의 간격 pt) */
     static final class Border {
         final String style;   // single, double, dotted, dashed, thick ...
         final float width;    // pt
@@ -138,6 +139,7 @@ final class DocxProps {
 
     // ------------------------------------------------------------------ 글자 속성
 
+    /** 글자 속성 (글꼴 4종: ascii·hAnsi·eastAsia·cs, 크기, 굵게·기울임, 밑줄, 색, 강조, 자간, 위·아래 첨자 …) */
     static final class RunProps {
         String ascii;
         String hAnsi;
@@ -169,6 +171,7 @@ final class DocxProps {
         String eastAsiaLang;
         String href;               // 하이퍼링크 (실행 중 설정)
 
+        /** 복사본 (스타일 상속 단계마다 덮어쓰기 전에 사용) */
         RunProps copy() {
             RunProps r = new RunProps();
             r.ascii = ascii;
@@ -299,6 +302,7 @@ final class DocxProps {
             }
         }
 
+        /** w:rFonts: 문자 범위별 글꼴 (테마 글꼴 지정이면 테마에서 이름을 찾음) */
         private void fonts(Element e) {
             String v;
             if ((v = DocxXml.attr(e, "ascii")) != null) {
@@ -336,6 +340,7 @@ final class DocxProps {
         }
     }
 
+    /** 강조 표시 색 이름(yellow, green …) → 색 */
     static Color highlightColor(String v) {
         if (v == null) {
             return null;
@@ -380,6 +385,7 @@ final class DocxProps {
 
     // ------------------------------------------------------------------ 탭
 
+    /** 탭 위치 (위치 pt, 맞춤 종류, 채움 글자) */
     static final class Tab {
         final float pos;      // 왼쪽 여백 기준 pt
         final String type;    // left, center, right, decimal, bar, clear
@@ -394,6 +400,7 @@ final class DocxProps {
 
     // ------------------------------------------------------------------ 문단 속성
 
+    /** 문단 속성 (스타일, 맞춤, 들여쓰기, 간격·줄 간격, 탭, 테두리, 음영, 번호, 쪽 나누기 관련) */
     static final class ParaProps {
         String styleId;
         String jc = "left";
@@ -430,6 +437,7 @@ final class DocxProps {
         boolean suppressLineNumbers;
         int outlineLvl = 9;
 
+        /** 복사본 */
         ParaProps copy() {
             ParaProps p = new ParaProps();
             p.styleId = styleId;
@@ -562,6 +570,7 @@ final class DocxProps {
             }
         }
 
+        /** w:ind: 왼쪽·오른쪽·첫 줄·내어쓰기 (글자 단위 값 chars도 처리) */
         private void indent(Element e) {
             String v;
             if ((v = first(e, "left", "start")) != null) {
@@ -603,6 +612,7 @@ final class DocxProps {
             return v != null ? v : DocxXml.attr(e, b);
         }
 
+        /** w:spacing: 단락 앞뒤 간격, 줄 간격 규칙(auto 배수 / atLeast 최소 / exact 고정), 자동 간격 */
         private void spacing(Element e) {
             String v;
             if ((v = DocxXml.attr(e, "before")) != null) {
@@ -638,6 +648,7 @@ final class DocxProps {
             }
         }
 
+        /** w:tabs: 탭 위치 추가·지우기(clear), 위치 순 정렬 */
         private void tabs(Element e) {
             List<Tab> list = new ArrayList<Tab>(tabs);
             for (Element t : DocxXml.children(e, "w", "tab")) {
@@ -669,6 +680,7 @@ final class DocxProps {
             tabs = list;
         }
 
+        /** 탭 채움 글자 (dot → '.', hyphen → '-', underscore → '_' …) */
         private static char leader(String v) {
             if (v == null) {
                 return 0;
@@ -691,6 +703,7 @@ final class DocxProps {
 
     // ------------------------------------------------------------------ 표·셀 속성
 
+    /** 표 속성 (맞춤, 들여쓰기, 너비, 고정 배치, 테두리, 셀 여백·간격, 음영, 줄무늬 행·열 수) */
     static final class TableProps {
         String jc = "left";
         float ind;
@@ -712,6 +725,7 @@ final class DocxProps {
         int rowBand = 1;
         int colBand = 1;
 
+        /** w:tblPr 덮어쓰기 */
         void apply(Element tblPr, Theme theme) {
             if (tblPr == null) {
                 return;
@@ -831,6 +845,7 @@ final class DocxProps {
         return t == null ? null : t.toLowerCase(Locale.ROOT);
     }
 
+    /** 셀 속성 (네 변·대각선 테두리, 음영, 여백, 세로 맞춤, 줄 바꿈 안 함) */
     static final class CellProps {
         Border top;
         Border bottom;
@@ -846,6 +861,7 @@ final class DocxProps {
         String vAlign = "top";
         boolean noWrap;
 
+        /** w:tcPr 덮어쓰기 */
         void apply(Element tcPr, Theme theme) {
             if (tcPr == null) {
                 return;

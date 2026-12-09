@@ -4,7 +4,16 @@ import java.math.BigDecimal;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** HTML 표 ↔ 엑셀 값 변환 규칙 (양쪽 변환기가 같은 규칙을 씀) */
+/**
+ * HTML 표 ↔ 엑셀 값 변환 규칙.
+ * <p>엑셀 → HTML({@link HtmlSheetWriter})과 HTML → 엑셀({@link HtmlXlsxBuilder})이 같은 규칙을 써야
+ * 왕복 변환에서 값이 바뀌지 않으므로 한곳에 모았습니다.
+ * <ul>
+ * <li>일반 HTML 표: 화면에 보이는 글자가 숫자처럼 생겼으면 숫자로 읽고, 보이는 모양(천 단위 구분, 백분율, 끝자리 0)을
+ * 표시 형식으로 남김 ({@link #parse(String)})</li>
+ * <li>이 모듈이 만든 HTML: 원래 값이 data 속성에 그대로 있으므로 그 문자열을 정확히 읽음 ({@link #rawNumber(String)})</li>
+ * </ul>
+ */
 final class HtmlTables {
 
     private HtmlTables() {
@@ -26,6 +35,7 @@ final class HtmlTables {
         }
     }
 
+    /** 숫자로 읽힐 문자열인지 */
     static boolean looksNumeric(String s) {
         return parse(s) != null;
     }
@@ -80,6 +90,7 @@ final class HtmlTables {
      * 아니면 null
      */
     static Double rawNumber(String text) {
+        // 숫자 → 문자열 → 숫자가 정확히 같은 값으로 돌아오는지(Html.raw로 다시 써서 비교)까지 확인해 정밀도 손실을 막음
         if (text == null || text.isEmpty() || text.length() > 30 || !RAW.matcher(text).matches()) {
             return null;
         }
@@ -95,8 +106,10 @@ final class HtmlTables {
         return d;
     }
 
+    /** Html.raw가 만드는 숫자 문자열 모양 (지수 표기 포함) */
     private static final Pattern RAW = Pattern.compile("-?[0-9]+(?:\\.[0-9]+)?(?:E-?[0-9]+)?");
 
+    /** '0'을 n개 이어 붙인 문자열 (표시 형식 소수 자리) */
     private static String zeros(int n) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n; i++) {

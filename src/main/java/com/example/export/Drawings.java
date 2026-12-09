@@ -43,13 +43,25 @@ import org.apache.poi.xssf.usermodel.XSSFShapeGroup;
 import org.apache.poi.xssf.usermodel.XSSFSimpleShape;
 import org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.CTMarker;
 
+/**
+ * 시트 위에 떠 있는 개체(그림, 도형, 연결선, 차트)의 수집과 그리기.
+ * <p>개체는 셀 위치(앵커: 시작 셀 + 오프셋 ~ 끝 셀 + 오프셋)로 저장되므로 {@link SheetModel}의 열 너비·행 높이로
+ * 시트 좌표(pt)를 계산합니다. 그룹 안의 개체는 그룹 좌표계를 풀어 시트 좌표로 바꿉니다.
+ * <p>그리기는 종류별로 나눠 맡깁니다: 그림은 여기서(PNG·JPEG, EMF/WMF는 래스터로), 도형은 {@link Shapes},
+ * 차트는 {@link ChartPainter}. 같은 그림은 PDF에 한 번만 넣고(캐시) 그림 수·크기 제한을 검사합니다.
+ * <p>도형·차트 XML은 접두어가 파일마다 다를 수 있어 {@link #xml}로 접두어를 통일한 문자열로 바꿔 해석합니다
+ * (POI 경량 스키마에 없는 요소를 읽기 위해).
+ */
 /** 시트 위의 그림, 도형, 차트 */
 final class Drawings {
 
+    /** 1pt = 12700 EMU (오피스 도형 좌표 단위) */
     private static final float EMU_PER_PT = 12700f;
 
+    /** 개체 종류 */
     enum Kind { PICTURE, SHAPE, CONNECTOR, CHART }
 
+    /** 개체 하나: 종류, 시트 좌표 사각형(pt), 회전(도)·뒤집기, POI 객체와 XML */
     static final class Item {
         Kind kind;
         float x;
@@ -65,7 +77,9 @@ final class Drawings {
 
     private final Context ctx;
     private final ChartPainter charts;
+    /** 그림 데이터 → PDF 그림 (같은 그림을 여러 번 넣지 않음) */
     private final Map<String, PDImageXObject> imageCache = new HashMap<String, PDImageXObject>();
+    /** EMF/WMF 변환을 시간 제한 걸어 돌리는 작업 스레드 (처음 필요할 때 만듦, close에서 종료) */
     private ExecutorService vectorWorker;
 
     Drawings(Context ctx) {
@@ -75,6 +89,7 @@ final class Drawings {
 
     // ------------------------------------------------------------------ 수집
 
+    /** 시트의 모든 개체를 시트 좌표와 함께 모음 (인쇄 영역 계산에도 쓰므로 출력 설정과 관계없이 모두 모음) */
     List<Item> collect(SheetModel m) {
         List<Item> items = new ArrayList<Item>();
         XSSFDrawing drawing;
@@ -104,6 +119,7 @@ final class Drawings {
         return items;
     }
 
+    /** 개체 하나를 목록에 추가 (그룹이면 안의 개체를 그룹 좌표 변환해 재귀로 추가) */
     private void add(List<Item> items, XSSFDrawing drawing, XSSFShape s, float x, float y, float w, float h) {
         Item it = new Item();
         it.x = x;
@@ -184,10 +200,12 @@ final class Drawings {
         return o;
     }
 
+    /** XML 객체 → 접두어를 통일한 XML 문자열 */
     static String xml(org.apache.xmlbeans.XmlObject o) {
         return o.xmlText(PREFIXES);
     }
 
+    /** &lt;a:off x y/&gt;, &lt;a:ext cx cy/&gt; 같은 요소의 두 값 (EMU) */
     private static double[] pair(String xml, String tag) {
         Matcher m = Pattern.compile("<a:" + tag + "\\b([^>]*)/>").matcher(xml);
         if (!m.find()) {
@@ -201,6 +219,7 @@ final class Drawings {
         return new double[] {Double.parseDouble(x.group(2)), Double.parseDouble(y.group(2))};
     }
 
+    /** 도형 XML의 회전(1/60000도 단위)·뒤집기 읽기 */
     private static void transform(Item it) {
         Matcher m = Pattern.compile("<a:xfrm\\b([^>]*)>").matcher(it.xml);
         if (m.find()) {
@@ -285,6 +304,7 @@ final class Drawings {
         }
     }
 
+    /** 그림 그리기 (자르기 srcRect 반영) */
     private void picture(Canvas g, Item it, float x, float top, float w, float h) throws IOException {
         XSSFPictureData pd = ((XSSFPicture) it.obj).getPictureData();
         if (pd == null) {
@@ -333,6 +353,7 @@ final class Drawings {
         return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
+    /** 그림 데이터 → PDF 그림. 화소 수 제한을 넘거나 읽을 수 없으면 null (그림 생략) */
     private PDImageXObject load(XSSFPictureData pd, float w, float h) {
         byte[] data = pd.getData();
         String ext = pd.suggestFileExtension() == null ? "" : pd.suggestFileExtension().toLowerCase(Locale.ROOT);
@@ -428,12 +449,14 @@ final class Drawings {
         return null;
     }
 
+    /** 작업 스레드 정리 */
     void close() {
         if (vectorWorker != null) {
             vectorWorker.shutdownNow();
         }
     }
 
+    /** 흰색 (기본 배경) */
     static Color white() {
         return Color.WHITE;
     }

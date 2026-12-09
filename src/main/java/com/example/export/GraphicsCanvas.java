@@ -27,12 +27,18 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 /**
  * Canvas 호출을 Graphics2D로 그립니다 (pptx 슬라이드 안의 차트처럼 PDF 쪽이 아닌 곳에 차트를 그릴 때).
+  * <p>{@link ChartPainter}는 Canvas 메서드만 쓰므로, 이 클래스로 바꿔 넣으면 같은 차트 코드로
+  * pptx 슬라이드·docx 문서({@link VectorGraphics2D}: PDF 또는 SVG)에 차트를 그릴 수 있습니다.
+  * Graphics2D는 y가 아래로 증가하므로 좌표 뒤집기를 하지 않습니다({@link #y(float)}).
+  * 글자는 {@link SlideText.Fonts}로 글꼴을 골라 AttributedString으로 그립니다.
  * 좌표는 Canvas와 같이 왼쪽 위 기준 pt.
  */
 final class GraphicsCanvas extends Canvas {
 
+    /** 실제로 그리는 대상 */
     private final Graphics2D g;
     private final SlideText.Fonts fonts;
+    /** save()로 저장한 상태 {변환, 자르기, 합성, 칠, 선} (Graphics2D에는 상태 스택이 없어 직접 관리) */
     private final Deque<Object[]> states = new ArrayDeque<Object[]>();
 
     GraphicsCanvas(Graphics2D g, SlideText.Fonts fonts) {
@@ -51,6 +57,7 @@ final class GraphicsCanvas extends Canvas {
         states.push(new Object[] {g.getTransform(), g.getClip(), g.getComposite(), g.getPaint(), g.getStroke()});
     }
 
+    /** 저장한 그래픽 상태로 되돌림 */
     @Override
     void restore() {
         Object[] s = states.poll();
@@ -99,6 +106,7 @@ final class GraphicsCanvas extends Canvas {
         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, a))));
     }
 
+    /** 선 (dash가 있으면 점선) */
     @Override
     void line(float x1, float top1, float x2, float top2, Color c, float width, float[] dash) {
         if (c == null) {
@@ -110,6 +118,7 @@ final class GraphicsCanvas extends Canvas {
         g.draw(new Line2D.Float(x1, top1, x2, top2));
     }
 
+    /** 꺾은선 (close면 닫음) */
     @Override
     void polyline(float[] xs, float[] tops, Color c, float width, boolean close) {
         if (xs.length < 2 || c == null) {
@@ -128,6 +137,7 @@ final class GraphicsCanvas extends Canvas {
         g.draw(p);
     }
 
+    /** 점들을 지나는 부드러운 곡선 (차트 꺾은선 "부드럽게") */
     @Override
     void curve(float[] xs, float[] tops, Color c, float width) {
         int n = xs.length;
@@ -157,6 +167,7 @@ final class GraphicsCanvas extends Canvas {
         g.draw(p);
     }
 
+    /** 다각형 채우기 */
     @Override
     void fillPolygon(float[] xs, float[] tops, Color c) {
         if (xs.length < 3 || c == null) {
@@ -177,6 +188,7 @@ final class GraphicsCanvas extends Canvas {
         paint(new Ellipse2D.Float(x, top, w, h), fill, stroke, lineWidth);
     }
 
+    /** 원형 차트 조각 (부채꼴 채우기 + 테두리) */
     @Override
     void pieSlice(float cx, float cyTop, float r, double startDeg, double sweepDeg, Color fill, Color stroke,
             float lineWidth, float innerRatio) {
@@ -213,6 +225,7 @@ final class GraphicsCanvas extends Canvas {
         paint(new RoundRectangle2D.Float(x, top, w, h, rr * 2, rr * 2), fill, stroke, lineWidth);
     }
 
+    /** 도형을 채우기·선 색에 따라 칠함 */
     private void paint(Shape s, Color fill, Color stroke, float lineWidth) {
         if (fill != null) {
             g.setPaint(fill);
@@ -225,6 +238,7 @@ final class GraphicsCanvas extends Canvas {
         }
     }
 
+    /** 두 색 선형 그라데이션 사각형 (각도는 도) */
     @Override
     void gradientRect(float x, float top, float w, float h, Color c0, Color c1, double angleDeg) {
         if (w <= 0 || h <= 0 || c0 == null || c1 == null) {
@@ -255,6 +269,10 @@ final class GraphicsCanvas extends Canvas {
         g.rotate(-Math.toRadians(deg), px, ptop);
     }
 
+    /**
+     * 글자 그리기: 조각을 하나의 문자열로 이어 Java 글꼴로 그리고, 차트 배치에 쓴 폭(PDF 글꼴 기준)과
+     * 다르면 가로로 늘이거나 줄여 맞춤 (글자가 축 이름·범례 칸을 넘지 않게). 반환값은 그린 폭(pt).
+     */
     @Override
     float text(List<DocFonts.Segment> segs, float x, float baseline, TextStyle st, float size) {
         float shift = 0;

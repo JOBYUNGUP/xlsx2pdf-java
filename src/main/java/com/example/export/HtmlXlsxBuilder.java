@@ -69,14 +69,20 @@ final class HtmlXlsxBuilder {
 
     private static final int EXCEL_ROWS = 1048576;
     private static final int EXCEL_COLS = 16384;
+    /** 시트 수 상한 (표가 아주 많은 HTML 방어) */
     private static final int MAX_SHEETS = 1000;
+    /** 셀 서식 수 상한 (Excel 한도 64000보다 여유 있게: 넘으면 기본 서식으로) */
     private static final int MAX_STYLES = 60000;
     private static final int MAX_FONTS = 1000;
+    /** 셀 하나의 최대 글자 수 (Excel 한도) */
     private static final int MAX_TEXT = 32767;
     private static final int EMU_PER_PX = 9525;
     private static final String[] SIDES = {"top", "right", "bottom", "left"};
+    /** 이 모듈이 만든 HTML의 테두리 원래 모양 표시용 CSS 변수 (위 오른쪽 아래 왼쪽) */
     private static final String[] MARKERS = {"--bt", "--br", "--bb", "--bl"};
+    /** 날짜처럼 보이는 글자 (yyyy-mm-dd, yyyy/m/d) */
     private static final Pattern DATE = Pattern.compile("([0-9]{4})[-/]([0-9]{1,2})[-/]([0-9]{1,2})");
+    /** 두 색 선형 그라데이션 (셀 그라데이션 채우기로 복원) */
     private static final Pattern GRADIENT = Pattern.compile(
             "(?<!repeating-)linear-gradient\\(\\s*(-?[0-9.]+)deg\\s*,\\s*([^,()]+(?:\\([^)]*\\))?)\\s*,\\s*([^,()]+(?:\\([^)]*\\))?)\\s*\\)");
 
@@ -93,16 +99,19 @@ final class HtmlXlsxBuilder {
         short offset = Font.SS_NONE;
         Color color;
 
+        /** 캐시 키 (같은 글꼴이면 같은 키) */
         String key() {
             return family + "|" + size + "|" + bold + italic + strike + "|" + underline + "|" + offset + "|"
                     + (color == null ? "" : Integer.toHexString(color.getRGB()));
         }
     }
 
+    /** 테두리 선 하나 */
     static final class Line {
         BorderStyle style = BorderStyle.NONE;
         Color color;
 
+        /** 캐시 키 */
         String key() {
             return style == BorderStyle.NONE ? "-" : style + (color == null ? "" : Integer.toHexString(color.getRGB()));
         }
@@ -132,6 +141,7 @@ final class HtmlXlsxBuilder {
         /** 원래 파일에 그 번호의 형식 문자열이 따로 있었는지 */
         boolean explicitFormat;
 
+        /** 캐시 키 (같은 서식이면 같은 엑셀 셀 서식을 재사용) */
         String key() {
             StringBuilder sb = new StringBuilder(font.key());
             sb.append('#').append(fill == null ? "" : Integer.toHexString(fill.getRGB())).append(pattern)
@@ -177,17 +187,20 @@ final class HtmlXlsxBuilder {
     private final XlsxToPdfConverter engine;
     private final ConversionOptions o;
     private final ConversionReport report;
+    /** 시간 제한 마감 시각 */
     private final long deadline;
     private long cellBudget;
     private int ops;
 
     private XSSFWorkbook wb;
     private HtmlCss css;
+    /** 이 모듈이 만든 HTML인지 (그렇다면 data 속성으로 원래 값·형식을 정확히 복원) */
     private boolean own;
     private String defFamily;
     private float defSize;
     private PDDocument doc;
     private DocFonts docFonts;
+    /** 글자 폭 측정용 변환 문맥 (열 너비 자동 맞춤) */
     private Context mctx;
     private float mdw;
     private float defColPx;
@@ -201,6 +214,7 @@ final class HtmlXlsxBuilder {
     private boolean fontWarned;
     private HtmlCellText.Css textCss;
 
+    /** @param engine 설정·글꼴을 공유할 변환기 */
     HtmlXlsxBuilder(XlsxToPdfConverter engine, ConversionReport report) {
         this.engine = engine;
         this.o = engine.options();
@@ -209,12 +223,14 @@ final class HtmlXlsxBuilder {
         this.cellBudget = o.getMaxCells();
     }
 
+    /** 시간 제한 검사 (256번에 한 번만 시계를 봄) */
     private void check() throws ConversionLimitException {
         if ((++ops & 255) == 0 && System.currentTimeMillis() > deadline) {
             throw new ConversionLimitException("변환 시간이 제한(" + o.getTimeoutSeconds() + "초)을 초과했습니다.");
         }
     }
 
+    /** 셀 수 제한 검사 */
     private void useCells(long n) throws ConversionLimitException {
         cellBudget -= n;
         if (cellBudget < 0) {
@@ -224,6 +240,11 @@ final class HtmlXlsxBuilder {
 
     // ================================================================== 전체 흐름
 
+    /**
+     * 문서 → 통합 문서 저장.
+     * &lt;style&gt; 읽기 → 이 모듈의 HTML인지 판단(meta generator) → 표(또는 글자뿐인 본문)를 시트 단위로 모음 →
+     * 시트마다 셀·서식·병합·그림 채우기 → 저장. 표가 하나도 없으면 본문 글자를 한 열로 넣음.
+     */
     void build(HtmlDom.Node root, OutputStream out) throws IOException {
         String fontMeta = meta(root, "xlsx-font");
         own = "xlsx2html".equals(meta(root, "generator")) && fontMeta != null;
@@ -344,6 +365,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** &lt;meta name=...&gt;의 content 값 */
     private static String meta(HtmlDom.Node root, String name) {
         List<HtmlDom.Node> metas = new ArrayList<HtmlDom.Node>();
         root.findAll("meta", metas);
@@ -355,6 +377,7 @@ final class HtmlXlsxBuilder {
         return null;
     }
 
+    /** body 요소 (없으면 문서 전체) */
     private static HtmlDom.Node body(HtmlDom.Node root) {
         HtmlDom.Node b = root.find("body");
         return b != null ? b : root;
@@ -460,6 +483,7 @@ final class HtmlXlsxBuilder {
         return null;
     }
 
+    /** 엑셀 규칙에 맞는 겹치지 않는 시트 이름 (금지 문자 제거, 31자, "History" 예약어 피함, 겹치면 " (2)") */
     private String sheetName(String name, int index) {
         String base = name == null || name.trim().isEmpty() ? "Sheet" + (index + 1)
                 : WorkbookUtil.createSafeSheetName(name.trim());
@@ -478,6 +502,10 @@ final class HtmlXlsxBuilder {
 
     // ================================================================== 시트 채우기
 
+    /**
+     * 표 하나 → 시트: 표 격자 계산(rowspan/colspan), 셀 값·서식·링크·그림, 병합, 열 너비·행 높이.
+     * 이 모듈의 HTML이면 셀 주소·숨긴 행/열·열 너비·인쇄 설정 등을 data 속성에서 복원.
+     */
     private void fill(Unit u, XSSFSheet sheet) throws IOException {
         if (u.textRoot != null) {
             textSheet(u.textRoot, sheet);
@@ -801,6 +829,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** "a:b" → {a, b} (0 ≤ a ≤ b &lt; limit가 아니면 null) */
     private static int[] pair(String v, int limit) {
         if (v == null) {
             return null;
@@ -827,14 +856,17 @@ final class HtmlXlsxBuilder {
         return x;
     }
 
+    /** XML 조각 해석 옵션 (POI 기본: DOCTYPE 거부) */
     private static org.apache.xmlbeans.XmlOptions xmlOptions() {
         return new org.apache.xmlbeans.XmlOptions(org.apache.poi.ooxml.POIXMLTypeLoader.DEFAULT_XML_OPTIONS);
     }
 
+    /** 행 높이를 Excel 범위(0~409pt)로 */
     private static float clampHeight(float pt) {
         return Math.max(0, Math.min(409, pt));
     }
 
+    /** 행 (없으면 만듦) */
     private static XSSFRow row(XSSFSheet sheet, int r) {
         XSSFRow row = sheet.getRow(r);
         return row != null ? row : sheet.createRow(r);
@@ -1008,6 +1040,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** 글자 폭 (px, 열 너비 자동 맞춤용) */
     private float textWidthPx(String text, FontSpec f) {
         if (text.isEmpty()) {
             return 0;
@@ -1062,6 +1095,10 @@ final class HtmlXlsxBuilder {
 
     // ================================================================== 값
 
+    /**
+     * 셀 값 넣기. 이 모듈의 HTML: data 속성의 원래 값(숫자·논리·오류·수식)을 그대로.
+     * 일반 HTML: 보이는 글자가 숫자·백분율·날짜처럼 생겼으면 값과 표시 형식으로, 아니면 텍스트.
+     */
     private void value(XSSFCell cell, GridCell g) {
         String text = g.text;
         HtmlDom.Node td = g.td;
@@ -1169,6 +1206,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** 오류 표시 글자 → 오류 값 (아니면 null) */
     private static FormulaError error(String s) {
         try {
             return FormulaError.forString(s.trim());
@@ -1177,6 +1215,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** 숫자 문자열 → 값 (NaN·무한대는 null) */
     private static Double number(String s) {
         try {
             double d = Double.parseDouble(s.trim());
@@ -1200,6 +1239,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** Excel 한도(32767자)를 넘는 글자는 자르고 경고 */
     private String truncate(String s) {
         if (s.length() > MAX_TEXT) {
             report.warn("셀 글자 수가 엑셀 한도(32767자)를 넘어 잘라냄");
@@ -1245,6 +1285,7 @@ final class HtmlXlsxBuilder {
         cell.setCellValue(rt);
     }
 
+    /** 셀 안 글자 조각의 글꼴 (서식 있는 텍스트용) */
     private FontSpec segmentFont(HtmlDom.Node el, GridCell g, Spec spec) {
         HtmlCss.Style st = css.style(el);
         FontSpec f = fontSpec(st);
@@ -1268,6 +1309,7 @@ final class HtmlXlsxBuilder {
         return f;
     }
 
+    /** 셀 안 첫 링크를 셀 하이퍼링크로 (http·https·mailto만) */
     private void link(XSSFCell cell, HtmlDom.Node td) {
         HtmlDom.Node a = td.find("a");
         if (a == null || a.attr("href") == null) {
@@ -1289,6 +1331,7 @@ final class HtmlXlsxBuilder {
 
     // ================================================================== 서식
 
+    /** CSS font-family 목록에서 첫 글꼴 이름 (일반 글꼴 이름 sans-serif 등은 건너뜀) */
     private static String family(String cssValue) {
         if (cssValue == null) {
             return null;
@@ -1307,11 +1350,13 @@ final class HtmlXlsxBuilder {
         return null;
     }
 
+    /** 글꼴 크기를 0.05pt 단위로 반올림 (1~409pt) */
     private static double roundSize(float pt) {
         double s = Math.round(pt * 20) / 20.0;
         return Math.max(1, Math.min(409, s));
     }
 
+    /** 계산된 스타일 → 글꼴 */
     private FontSpec fontSpec(HtmlCss.Style st) {
         FontSpec f = new FontSpec();
         String fam = family(st.get("font-family"));
@@ -1337,6 +1382,7 @@ final class HtmlXlsxBuilder {
         return f;
     }
 
+    /** 셀 스타일 → 셀 서식 (글꼴, 채우기, 테두리, 맞춤, 줄 바꿈, 회전, 들여쓰기, 표시 형식) */
     private Spec spec(GridCell g, HtmlDom.Node table) {
         HtmlCss.Style st = g.style;
         Spec s = new Spec();
@@ -1466,6 +1512,7 @@ final class HtmlXlsxBuilder {
         return s;
     }
 
+    /** style 속성을 뺀 스타일 (셀 기본 서식과 인라인 덮어쓰기를 구분할 때) */
     private HtmlCss.Style styleWithoutInline(HtmlDom.Node td) {
         Map<String, String> attrs = new java.util.LinkedHashMap<String, String>(td.attrs);
         attrs.remove("style");
@@ -1474,14 +1521,17 @@ final class HtmlXlsxBuilder {
         return css.style(copy);
     }
 
+    /** null 허용 trim */
     private static String trim(String s) {
         return s == null ? null : s.trim();
     }
 
+    /** null 허용 소문자 */
     private static String lower(String s) {
         return s == null ? null : s.trim().toLowerCase(Locale.ROOT);
     }
 
+    /** 정수 문자열 (틀리면 null) */
     private static Integer intValue(String s) {
         if (s == null) {
             return null;
@@ -1493,6 +1543,7 @@ final class HtmlXlsxBuilder {
         return Integer.valueOf(t.startsWith("+") ? t.substring(1) : t);
     }
 
+    /** 정수 속성 */
     private static Integer intAttr(HtmlDom.Node n, String name) {
         return intValue(n.attr(name));
     }
@@ -1506,6 +1557,7 @@ final class HtmlXlsxBuilder {
         return Float.isNaN(pt) || pt < 0 ? -1 : pt / 0.75f;
     }
 
+    /** 표시 형식 문자열 검사·정리 (일반 형식이면 null) */
     private String numberFormat(String f) {
         String t = f;   // 앞뒤 공백도 형식의 일부 (예: "#,##0_ ;[Red]-#,##0 ")
         String k = t.trim();
@@ -1556,6 +1608,7 @@ final class HtmlXlsxBuilder {
         return named;
     }
 
+    /** 채우기: 이 모듈의 무늬 정보(--fp 등) → 무늬, 그라데이션 → 그라데이션, background-color → 단색 */
     private void fill(Spec s, HtmlCss.Style st) {
         String fp = own ? trim(st.get("--fp")) : null;
         if (fp != null) {
@@ -1607,6 +1660,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** CSS 테두리 한 변 → 엑셀 선 (굵기·모양으로 가장 가까운 선, 이 모듈 HTML이면 원래 모양 표시를 우선) */
     private Line border(HtmlCss.Style st, String side, String marker, Color textColor) {
         Line l = new Line();
         String style = null;
@@ -1670,12 +1724,14 @@ final class HtmlXlsxBuilder {
         return l;
     }
 
+    /** CSS 선 모양 낱말인지 */
     private static boolean isBorderStyle(String s) {
         return s.equals("none") || s.equals("hidden") || s.equals("solid") || s.equals("dotted") || s.equals("dashed")
                 || s.equals("double") || s.equals("groove") || s.equals("ridge") || s.equals("inset")
                 || s.equals("outset");
     }
 
+    /** CSS 선 굵기 → px (thin 1, medium 3, thick 5, 길이 값은 px로 환산) */
     private static float borderWidth(String w) {
         if (w.equals("thin")) {
             return 1;
@@ -1690,6 +1746,7 @@ final class HtmlXlsxBuilder {
         return Float.isNaN(pt) ? 1 : pt / 0.75f;
     }
 
+    /** 대각선 정보 복원 (이 모듈 HTML의 표시 값) */
     private static void diagonal(Spec s, String dg) {
         if (dg == null) {
             return;
@@ -1710,11 +1767,13 @@ final class HtmlXlsxBuilder {
 
     // ------------------------------------------------------------------ POI 서식 객체
 
+    /** 색 → POI 색 */
     private XSSFColor xcolor(Color c) {
         return new XSSFColor(new byte[] {(byte) 0xFF, (byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue()},
                 wb.getStylesSource().getIndexedColors());
     }
 
+    /** 글꼴 → 엑셀 글꼴 (캐시, 상한을 넘으면 기본 글꼴 + 경고) */
     private XSSFFont font(FontSpec f) {
         String key = f.key();
         XSSFFont x = fontCache.get(key);
@@ -1744,6 +1803,7 @@ final class HtmlXlsxBuilder {
         return x;
     }
 
+    /** 서식 → 엑셀 셀 서식 (캐시, 상한을 넘으면 기본 서식 + 경고) */
     private XSSFCellStyle style(Spec s) {
         String key = s.key();
         XSSFCellStyle cs = styleCache.get(key);
@@ -1813,10 +1873,12 @@ final class HtmlXlsxBuilder {
         return cs;
     }
 
+    /** null이면 검정 */
     private static Color nz(Color c) {
         return c == null ? Color.BLACK : c;
     }
 
+    /** 색 → "FFRRGGBB" */
     private static String argb(Color c) {
         return String.format(Locale.ROOT, "FF%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
     }
@@ -1881,6 +1943,7 @@ final class HtmlXlsxBuilder {
         cs.getCoreXf().setApplyBorder(true);
     }
 
+    /** 테두리 한 변을 XML에 기록 */
     private static void side(CTBorderPr pr, Line l) {
         if (l.style == BorderStyle.NONE) {
             return;
@@ -1892,6 +1955,7 @@ final class HtmlXlsxBuilder {
 
     // ================================================================== 그림
 
+    /** 셀 안 img 요소 */
     private static List<HtmlDom.Node> cellImages(HtmlDom.Node td) {
         List<HtmlDom.Node> out = new ArrayList<HtmlDom.Node>();
         td.findAll("img", out);
@@ -1991,6 +2055,7 @@ final class HtmlXlsxBuilder {
         }
     }
 
+    /** 격자의 마지막 행 */
     private static int maxRow(List<GridCell> cells) {
         int m = 0;
         for (GridCell g : cells) {
@@ -2081,6 +2146,7 @@ final class HtmlXlsxBuilder {
         return out;
     }
 
+    /** 그림 데이터 형식 (PNG·JPEG·GIF, 그 밖은 -1) */
     private static int pictureType(byte[] d) {
         if (d.length > 8 && (d[0] & 0xFF) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') {
             return Workbook.PICTURE_TYPE_PNG;

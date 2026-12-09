@@ -130,6 +130,7 @@ final class SlideDiagram {
         return all.size() == 1 ? slide.getRelatedPart(all.getRelationship(0)) : null;
     }
 
+    /** SmartArt 그림 부분(drawing.xml)의 도형 트리를 슬라이드 그룹 도형 XML로 바꿈 (위치는 그래픽 틀에 맞춤) */
     private Element convert(Element tree, Rectangle2D anchor) throws ParserConfigurationException {
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setNamespaceAware(true);
@@ -174,6 +175,7 @@ final class SlideDiagram {
         }
     }
 
+    /** 도형 하나 복사 (서식·스타일·글자 포함) */
     private void shape(Element sp, Element to) {
         Element spPr = ChartPainter.child(sp, "spPr");
         Element style = ChartPainter.child(sp, "style");
@@ -226,6 +228,7 @@ final class SlideDiagram {
         }
     }
 
+    /** 두 도형의 위치·크기가 같은지 */
     private static boolean sameBox(Element a, Element b) {
         if (a == null || b == null) {
             return false;
@@ -283,6 +286,7 @@ final class SlideDiagram {
         }
     }
 
+    /** 도형 비시각 속성 (번호는 차례로) */
     private Element nvSp() {
         Element nv = p("nvSpPr");
         Element c = p("cNvPr");
@@ -294,6 +298,7 @@ final class SlideDiagram {
         return nv;
     }
 
+    /** 그룹 비시각 속성 */
     private Element nvGrp(String name) {
         Element nv = p("nvGrpSpPr");
         Element c = p("cNvPr");

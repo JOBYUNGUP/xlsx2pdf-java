@@ -29,6 +29,7 @@ final class DocxLayout {
         abstract void shift(float dx, float dy);
     }
 
+    /** 글자 그리기 명령 (위치는 기준선, 폭은 배치 폭) */
     static final class TextOp extends Op {
         String text;
         float x;
@@ -53,6 +54,7 @@ final class DocxLayout {
         }
     }
 
+    /** 사각형 채우기 명령 (음영·강조 표시) */
     static final class RectOp extends Op {
         float x;
         float y;
@@ -75,6 +77,7 @@ final class DocxLayout {
         }
     }
 
+    /** 선 그리기 명령 (밑줄·취소선·테두리, style은 Word 선 모양) */
     static final class LineOp extends Op {
         float x1;
         float y1;
@@ -84,6 +87,7 @@ final class DocxLayout {
         Color color;
         String style;     // single, double, dotted, dashed, dotDash, wave ...
 
+        /** @param style single, double, dotted, dashed, thick, wave … */
         LineOp(float x1, float y1, float x2, float y2, float width, Color color, String style) {
             this.x1 = x1;
             this.y1 = y1;
@@ -113,6 +117,7 @@ final class DocxLayout {
         /** 글상자 내용 (절대 좌표) */
         List<Op> content;
 
+        /** 개체와 글상자 내용을 함께 옮김 */
         @Override
         void shift(float dx, float dy) {
             x += dx;
@@ -159,6 +164,7 @@ final class DocxLayout {
         String side;      // bothSides, left, right, largest
     }
 
+    /** 배치된 쪽 하나 (크기, 구역, 쪽 번호, 글 뒤·본문·글 앞 명령, 각주, 개체 피하기 영역) */
     static final class Page {
         float w;
         float h;
@@ -251,6 +257,7 @@ final class DocxLayout {
                 || (c >= 0xFE70 && c <= 0xFEFF);
     }
 
+    /** 글자 c에 쓸 글꼴 (Word 규칙: 동아시아 → eastAsia, ASCII → ascii, 복합 문자 → cs, 그 밖 hAnsi, 애매한 기호는 hint·언어로) */
     static String familyFor(DocxProps.RunProps rp, int c) {
         if (eastAsian(c)) {
             return rp.eastAsia;
@@ -384,6 +391,7 @@ final class DocxLayout {
 
     // ================================================================== 줄 안 단위(Atom)
 
+    /** 줄 배치의 최소 단위: 단어, 공백, 탭, 개체, 줄 나누기 등 (폭과 글자 속성) */
     static final class Atom {
         static final int TEXT = 0;
         static final int SPACE = 1;
@@ -413,6 +421,7 @@ final class DocxLayout {
         float drawWidth;      // 탭: 채운 폭
         char leader;
 
+        /** 같은 속성의 다른 글자 원자 (단어를 나눌 때) */
         Atom copyText(String t, DocxLayout lay) {
             Atom a = new Atom();
             a.kind = kind;
@@ -526,6 +535,7 @@ final class DocxLayout {
     private final Map<DocxProps.RunProps, DocxProps.RunProps> smallCache =
             new IdentityHashMap<DocxProps.RunProps, DocxProps.RunProps>();
 
+    /** 80% 크기 속성 (작은 대문자용, 캐시) */
     private DocxProps.RunProps smaller(DocxProps.RunProps rp) {
         DocxProps.RunProps s = smallCache.get(rp);
         if (s == null) {
@@ -536,6 +546,7 @@ final class DocxLayout {
         return s;
     }
 
+    /** 글자를 단어·공백 원자로 (한자·가나는 글자마다 나눌 수 있는 원자, wordWrap이 꺼지면 한글도 글자마다) */
     private void tokenizePlain(String text, DocxProps.RunProps rp, boolean wordWrap, List<Atom> out) {
         StringBuilder word = new StringBuilder();
         StringBuilder spaces = new StringBuilder();
@@ -577,6 +588,7 @@ final class DocxLayout {
         flushSpaces(spaces, rp, out);
     }
 
+    /** 모은 단어를 원자로 내보냄 */
     private void flushWord(StringBuilder word, DocxProps.RunProps rp, boolean cb, List<Atom> out) {
         if (word.length() == 0) {
             return;
@@ -590,6 +602,7 @@ final class DocxLayout {
         word.setLength(0);
     }
 
+    /** 모은 공백을 원자로 내보냄 */
     private void flushSpaces(StringBuilder sp, DocxProps.RunProps rp, List<Atom> out) {
         if (sp.length() == 0) {
             return;
@@ -613,6 +626,7 @@ final class DocxLayout {
         final List<Op> over = new ArrayList<Op>();
         final List<DocxModel.NoteRef> notes = new ArrayList<DocxModel.NoteRef>();
 
+        /** 조각 전체를 세로로 옮김 */
         void shift(float dy) {
             top += dy;
             bottom += dy;
@@ -632,6 +646,7 @@ final class DocxLayout {
     static final int TOP_DROP = 1;
     static final int TOP_SECTION = 2;
 
+    /** 배치 흐름 (본문 쪽, 표 셀, 글상자, 머리글·바닥글, 각주): 현재 위치·폭, 앞 문단 간격, 명령 출력 대상 */
     abstract class Flow {
         float x;
         float w;
@@ -960,6 +975,7 @@ final class DocxLayout {
         return made;
     }
 
+    /** 문단을 다시 배치할 때 그 문단이 놓은 떠 있는 개체·피하기 영역을 지움 */
     private void undoFloats(List<Object> made, Flow f) {
         for (Object o : made) {
             if (o instanceof Excl) {
@@ -972,6 +988,7 @@ final class DocxLayout {
         }
     }
 
+    /** 같은 객체(equals가 아닌 ==)를 뒤에서부터 찾아 지움 */
     private static boolean removeIdentity(List<Op> list, Object o) {
         for (int i = list.size() - 1; i >= 0; i--) {
             if (list.get(i) == o) {
@@ -1099,6 +1116,7 @@ final class DocxLayout {
 
     // ================================================================== 필드·각주 번호
 
+    /** 필드 글자 (쪽 번호·전체 쪽 수: 쪽 번호 형식과 \* 형식 반영, 쪽이 없으면 저장된 결과) */
     String fieldText(DocxModel.Field fd, Page page) {
         if (page == null) {
             return fd.cached != null && !fd.cached.trim().isEmpty() ? fd.cached.trim() : "1";
@@ -1155,6 +1173,7 @@ final class DocxLayout {
         return DocxNumbering.format(value, fmt);
     }
 
+    /** 각주·미주 번호 (나온 순서대로 매김) */
     private int noteNumberOf(DocxModel.NoteRef r) {
         Integer n = noteNumber.get(r);
         if (n == null) {
@@ -1256,6 +1275,7 @@ final class DocxLayout {
         return sb.toString();
     }
 
+    /** 문단의 줄 안 요소 → 원자 목록 (떠 있는 개체는 anchors로 따로) */
     private void buildAtoms(DocxModel.Para p, Flow f, List<Atom> atoms, List<Atom> anchors) {
         boolean ww = p.pp.wordWrap;
         if (p.numText != null) {
@@ -1360,6 +1380,7 @@ final class DocxLayout {
 
     // ================================================================== 줄 채우기
 
+    /** 배치된 줄 하나 (원자, 줄 높이·기준선, 너비) */
     static final class LineBox {
         final List<Atom> atoms = new ArrayList<Atom>();
         final List<float[]> slots = new ArrayList<float[]>();   // [x0, x1, from, to]
@@ -1412,6 +1433,7 @@ final class DocxLayout {
         return new float[] {f.x + best, type, leader};
     }
 
+    /** 가운데·오른쪽·소수점 탭: 탭 뒤 글자 폭만큼 탭 폭을 줄임 */
     private void finishTab(TabState ts, LineBox ln, float[] xRef) {
         if (ts.tab == null) {
             return;
@@ -1473,6 +1495,7 @@ final class DocxLayout {
         return new Atom[] {a.copyText(t.substring(0, best), this), a.copyText(t.substring(best), this)};
     }
 
+    /** 한 줄 채우기 (slots: 떠 있는 개체를 피한 가로 구간들, 넘치면 줄 바꿈 위치를 찾음) */
     private LineBox fill(List<Atom> atoms, int start, List<float[]> slots, Flow f, DocxProps.ParaProps pp,
             float indL, float firstLine, boolean firstLineOfPara) {
         LineBox ln = new LineBox();
@@ -1606,6 +1629,7 @@ final class DocxLayout {
         return ln;
     }
 
+    /** from 원자부터의 내용 오른쪽 끝 */
     private static float contentEnd(LineBox ln, int from, float x0) {
         float e = x0;
         for (int k = from; k < ln.atoms.size(); k++) {
@@ -1618,6 +1642,7 @@ final class DocxLayout {
 
     // ================================================================== 줄 높이
 
+    /** 줄 높이·기준선 (글꼴 줄 높이, 줄 안 개체 높이, 줄 간격 규칙) */
     private void metrics(LineBox ln, DocxModel.Para p, boolean last) {
         float fa = 0;
         float fb = 0;
@@ -1699,6 +1724,7 @@ final class DocxLayout {
 
     // ================================================================== 줄 그리기
 
+    /** 줄 하나를 그리기 명령으로 (맞춤·양쪽 맞춤 간격, 밑줄·취소선, 강조, 링크) */
     private void emitLine(LineBox ln, float lineTop, float baseline, Flow f, boolean justify, String jc,
             Color background) throws ConversionLimitException {
         // 정렬
@@ -1855,6 +1881,7 @@ final class DocxLayout {
     /** 마지막 emitLine 에서 모은 각주 참조 */
     private List<DocxModel.NoteRef> pendingRefs;
 
+    /** 글자 명령 생성 */
     private TextOp textOp(String text, float x, float y, float w, DocxProps.RunProps rp, String family,
             Color background) {
         TextOp t = new TextOp();
@@ -1888,6 +1915,7 @@ final class DocxLayout {
         return Color.BLACK;
     }
 
+    /** 탭 채움 글자 (점선 등)를 탭 폭만큼 반복 */
     private void leader(Atom a, float baseline, Flow f, Color background) {
         String ch = String.valueOf(a.leader);
         float cw = measure(ch, a.rp, null, null);
@@ -2014,6 +2042,7 @@ final class DocxLayout {
         return Float.isNaN(charsVal) ? pt : charsVal * mark.size;
     }
 
+    /** 단락 앞 간격 (자동이면 14pt, 줄 단위 값이면 줄당 12pt) */
     private static float before(DocxProps.ParaProps pp, DocxProps.RunProps mark) {
         if (pp.beforeAuto) {
             return 14f;
@@ -2024,6 +2053,7 @@ final class DocxLayout {
         return pp.before;
     }
 
+    /** 단락 뒤 간격 (자동·줄 단위 처리는 before와 같음) */
     private static float after(DocxProps.ParaProps pp, DocxProps.RunProps mark) {
         if (pp.afterAuto) {
             return 14f;
@@ -2034,6 +2064,7 @@ final class DocxLayout {
         return pp.after;
     }
 
+    /** 문단 테두리·음영 묶음 키 (같은 키의 이어진 문단은 테두리 하나로 묶임, 없으면 null) */
     private static String boxKey(DocxProps.ParaProps pp) {
         if (!DocxProps.visible(pp.top) && !DocxProps.visible(pp.bottom) && !DocxProps.visible(pp.left)
                 && !DocxProps.visible(pp.right) && pp.shading == null) {
@@ -2292,6 +2323,7 @@ final class DocxLayout {
         return info;
     }
 
+    /** 줄 안의 각주 참조들 (없으면 null) */
     private List<DocxModel.NoteRef> refsOf(LineBox ln) {
         List<DocxModel.NoteRef> r = null;
         for (Atom a : ln.atoms) {
@@ -2350,6 +2382,7 @@ final class DocxLayout {
         }
     }
 
+    /** 표 격자 열 너비 (격자가 없으면 셀 수로 만들고, 표 너비·셀 너비로 채움) */
     private float[] widths(DocxModel.Table t, Flow f) {
         int n = t.grid.length;
         if (n == 0) {
@@ -2384,6 +2417,7 @@ final class DocxLayout {
         return w;
     }
 
+    /** 셀 여백: 셀 값 → 표 값 → 기본값 */
     private float margin(float cell, float table, float def) {
         if (!Float.isNaN(cell)) {
             return cell;
@@ -2407,6 +2441,7 @@ final class DocxLayout {
         return null;
     }
 
+    /** 셀 내용을 셀 폭으로 배치해 줄 조각(Slice) 목록으로 */
     private CellBox layoutCell(DocxModel.Table t, int r, DocxModel.Cell c, float[] colX, float[] colW, float x0,
             Flow f)
             throws ConversionLimitException {
@@ -2623,6 +2658,7 @@ final class DocxLayout {
     /** 제목 행 반복 뒤 본문 행이 시작하는 y */
     private float pageTopAfterHeaders = Float.NaN;
 
+    /** 표가 다음 쪽으로 이어질 때 머리글 행 반복 (반복 후 y) */
     private float repeatHeaders(DocxModel.Table t, int headerRows, int r, float[] colX, float[] colW, float x0, Flow f)
             throws ConversionLimitException {
         if (headerRows == 0 || r < headerRows) {
@@ -2757,6 +2793,7 @@ final class DocxLayout {
         }
     }
 
+    /** 빈 쪽에서도 한 줄도 안 들어가면 셀 하나에서 한 조각을 강제로 놓음 (무한 반복 방지) */
     private void forceOne(List<CellBox> boxes, Map<DocxModel.Cell, CellBox> merges, float rowTop, Flow f) {
         boolean placed = false;
         for (CellBox cb : boxes) {
@@ -2767,6 +2804,7 @@ final class DocxLayout {
         }
     }
 
+    /** 행 배치 (whole: 행 전체가 들어감, clip: 정확한 높이로 자름) */
     private void placeRow(DocxModel.Table t, int r, List<CellBox> boxes, Map<DocxModel.Cell, CellBox> merges,
             float top, float h, Flow f, boolean whole, boolean clip) {
         float bottom = top + h;
@@ -2829,6 +2867,7 @@ final class DocxLayout {
         }
     }
 
+    /** 병합 셀의 이 쪽 부분: 음영과 들어가는 조각 */
     private void drawRegion(CellBox m, float bottom, Flow f, boolean end) {
         float top = Float.isNaN(m.regionTop) ? bottom : m.regionTop;
         float h = bottom - top;
@@ -2854,6 +2893,7 @@ final class DocxLayout {
     /** 마지막으로 놓은 행의 아래 테두리 두께 (표 끝에서 높이에 더함) */
     private float lastBottomBorder;
 
+    /** 셀 테두리 (cp2: 이웃 셀과 겹치는 변의 상대 속성) */
     private void cellBorders(DocxProps.CellProps cp, DocxProps.CellProps cp2, float x, float y, float w, float h,
             Flow f) {
         // 가로 테두리는 행 안쪽 위 (두께만큼 차지), 아래 테두리는 다음 행(또는 표 아래) 자리
@@ -2910,6 +2950,7 @@ final class DocxLayout {
         return separatorH;
     }
 
+    /** 본문 흐름: 쪽·단 넘김, 각주 공간, 머리글·바닥글 */
     final class PageFlow extends Flow {
         Page page;
         DocxModel.Section sec;
@@ -2935,6 +2976,7 @@ final class DocxLayout {
             return !placed;
         }
 
+        /** 다음 단으로, 마지막 단이거나 newPage면 새 쪽으로 */
         @Override
         void advance(boolean newPage) throws ConversionLimitException {
             flushBox(this);
@@ -2950,6 +2992,7 @@ final class DocxLayout {
             topKind = TOP_DROP;
         }
 
+        /** 현재 단의 x·폭 (단 너비 지정이 있으면 그것, 없으면 균등) */
         void setColumn() {
             float textW = sec.pageW - sec.left - sec.right;
             if (sec.cols <= 1) {
@@ -2998,6 +3041,7 @@ final class DocxLayout {
             page.contentBottom = Math.max(page.contentBottom, bottom);
         }
 
+        /** 이 쪽에 각주 추가 */
         @Override
         void notes(List<DocxModel.NoteRef> refs) throws ConversionLimitException {
             for (DocxModel.NoteRef r : refs) {
@@ -3019,6 +3063,7 @@ final class DocxLayout {
             }
         }
 
+        /** 각주들을 넣는 데 필요한 높이 (미주 제외) */
         @Override
         float notesNeeded(List<DocxModel.NoteRef> refs) throws ConversionLimitException {
             float need = 0;
@@ -3058,6 +3103,7 @@ final class DocxLayout {
 
     private final Map<List<DocxModel.Block>, Float> noteHeights = new IdentityHashMap<List<DocxModel.Block>, Float>();
 
+    /** 각주 내용 높이 (캐시) */
     private float noteHeight(List<DocxModel.Block> blocks, int n, float w) throws ConversionLimitException {
         Float h = noteHeights.get(blocks);
         if (h == null) {
@@ -3145,6 +3191,7 @@ final class DocxLayout {
         return bf;
     }
 
+    /** 쪽에 쓸 머리글·바닥글 (첫 쪽 다르게 → first, 짝수 쪽 → even, 그 밖 default) */
     private List<DocxModel.Block> headerFooter(DocxModel.Section sec, Page pg, boolean header) {
         Map<String, List<DocxModel.Block>> m = header ? sec.headers : sec.footers;
         if (sec.titlePg && pg.sectionPage == 1) {
@@ -3158,6 +3205,7 @@ final class DocxLayout {
 
     // ================================================================== 되돌리기 (쪽 나눔 규칙)
 
+    /** 배치 상태 저장점 (다음 문단과 함께, 줄 나눔 금지 등에서 되돌려 다시 배치) */
     private final class Checkpoint {
         final int pageCount = pages.size();
         final int under = flow.page.under.size();
@@ -3186,6 +3234,7 @@ final class DocxLayout {
         final Page page = flow.page;
         final DocxModel.Section sec = flow.sec;
 
+        /** 저장점 이후 추가된 쪽·명령·각주를 지우고 흐름 상태를 되돌림 */
         void restore() {
             while (pages.size() > pageCount) {
                 pages.remove(pages.size() - 1);
@@ -3234,6 +3283,7 @@ final class DocxLayout {
 
     // ================================================================== 문서 전체
 
+    /** 전체 배치: 구역마다 블록을 흐름에 넣고, 끝에 미주와 머리글·바닥글 */
     void layout() throws ConversionLimitException {
         flow = new PageFlow();
         boolean first = true;
@@ -3252,6 +3302,7 @@ final class DocxLayout {
         finish();
     }
 
+    /** 구역 시작 (이어서/새 쪽/홀수·짝수 쪽/새 단, 용지가 다르면 새 쪽) */
     private void startSection(DocxModel.Section sec, boolean first) throws ConversionLimitException {
         flushBox(flow);
         String type = sec.type == null ? "nextPage" : sec.type;
@@ -3499,6 +3550,7 @@ final class DocxLayout {
         }
     }
 
+    /** 쪽 테두리 (여백 기준 또는 글 기준) */
     private void pageBorders(Page pg) {
         DocxModel.Section s = pg.sec;
         if (!DocxProps.visible(s.pgTop) && !DocxProps.visible(s.pgBottom) && !DocxProps.visible(s.pgLeft)

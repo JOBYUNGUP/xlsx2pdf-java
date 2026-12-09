@@ -4,7 +4,6 @@ import java.awt.Color;
 import java.io.InputStream;
 import java.util.Locale;
 
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -17,13 +16,28 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-/** POI 색 → RGB (테마 색, 색조(tint), 사용자 팔레트 반영), 테마 글꼴 */
+/**
+ * 엑셀 색·테마 글꼴 해석기.
+ * <p>엑셀 파일의 색은 여러 방식으로 저장됩니다. 이 클래스는 모두 최종 RGB({@link java.awt.Color})로 바꿉니다.
+ * <ul>
+ * <li>직접 RGB (ARGB 8자리 16진수)</li>
+ * <li>테마 색 번호 + 색조(tint): 테마 파일(theme1.xml)의 색에 밝기 보정 → {@link #themeColor(int, double)}</li>
+ * <li>색 번호(indexed): 기본 팔레트 또는 통합 문서의 사용자 팔레트</li>
+ * <li>자동 색: null (호출 측이 검정 등 기본값을 정함)</li>
+ * </ul>
+ * 또 "테마 글꼴"(본문 minor / 제목 major)로 지정된 셀의 실제 글꼴 이름을 알려 줍니다
+ * (한국어 Excel은 테마의 한글(Hang) 글꼴, 보통 맑은 고딕으로 그림).
+ * <p>pptx 차트를 그릴 때는 슬라이드 테마의 색·글꼴을 직접 넣은 객체를 씁니다.
+ * 테마 XML은 DOCTYPE·외부 개체를 금지한 파서로 읽습니다.
+ */
 final class Colors {
 
+    /** DrawingML 이름공간 (테마 XML의 글꼴 요소) */
     private static final String DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
     /** 한국어 Excel 기본 테마의 한글 글꼴 */
     static final String KOREAN_THEME_FONT = "맑은 고딕";
 
+    /** 통합 문서 테마 (없거나 읽을 수 없으면 null) */
     private final ThemesTable theme;
     /** 테마 글꼴(scheme=minor/major)을 실제로 그릴 글꼴. null이면 글꼴 이름 그대로 */
     private final String minorFont;
@@ -32,6 +46,7 @@ final class Colors {
     /** 직접 준 테마 색 (pptx 테마: 0 lt1, 1 dk1, 2 lt2, 3 dk2, 4~9 강조1~6, 10 hlink, 11 folHlink) */
     private final Color[] themeColors;
 
+    /** 한국어 Excel 기준으로 해석 */
     Colors(XSSFWorkbook wb) {
         this(wb, Locale.KOREA);
     }
@@ -112,6 +127,7 @@ final class Colors {
         return out;
     }
 
+    /** 테마 글꼴 목록에서 문자 체계(script, 예: "Hang")별 글꼴 이름 */
     private static String scriptFont(Element parent, String script) {
         NodeList l = parent.getElementsByTagNameNS(DML, "font");
         for (int i = 0; i < l.getLength(); i++) {
@@ -123,19 +139,22 @@ final class Colors {
         return null;
     }
 
+    /** 테마 글꼴의 latin/ea/cs 요소 글꼴 이름 */
     private static String typeface(Element parent, String tag) {
         NodeList l = parent.getElementsByTagNameNS(DML, tag);
         return l.getLength() == 0 ? null : ((Element) l.item(0)).getAttribute("typeface");
     }
 
+    /** 비었거나 다른 테마 글꼴을 가리키는 이름("+mn-ea" 등)인지 */
     private static boolean isEmpty(String s) {
         return s == null || s.trim().isEmpty() || s.startsWith("+");
     }
 
+    /** 안전한 XML 파싱 (DOCTYPE 금지, 외부 개체·XInclude 끔) */
     private static Document parse(InputStream in) throws Exception {
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setNamespaceAware(true);
-        f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        f.setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true);
         f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         f.setFeature("http://xml.org/sax/features/external-general-entities", false);
         f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
@@ -193,6 +212,13 @@ final class Colors {
         }
     }
 
+    /**
+     * 색조(tint) 적용: 엑셀 방식대로 HLS 색 공간에서 밝기(L)만 바꿈.
+     * tint &lt; 0이면 어둡게 (L × (1 + tint)), tint &gt; 0이면 밝게 (L × (1 − tint) + tint).
+     *
+     * @param rgb  RGB 3바이트 또는 ARGB 4바이트
+     * @param tint −1 ~ 1
+     */
     static Color tint(byte[] rgb, double tint) {
         int off = rgb.length == 4 ? 1 : 0;
         int r = rgb[off] & 0xFF;
@@ -207,6 +233,7 @@ final class Colors {
         return hlsToRgb(hls[0], (float) Math.max(0, Math.min(1, l)), hls[2]);
     }
 
+    /** 두 색을 t(0~1) 비율로 섞음 (0이면 a, 1이면 b) — 그라데이션·색조 무늬용 */
     static Color mix(Color a, Color b, float t) {
         t = Math.max(0, Math.min(1, t));
         return new Color(
@@ -215,6 +242,7 @@ final class Colors {
                 Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
     }
 
+    /** "RRGGBB" 또는 "AARRGGBB" 문자열 → 색 (알파는 무시). 형식이 틀리면 null */
     static Color parseHex(String hex) {
         if (hex == null) {
             return null;
@@ -233,6 +261,7 @@ final class Colors {
         }
     }
 
+    /** RGB(0~255) → {색상 H, 밝기 L, 채도 S} (각 0~1) */
     private static float[] rgbToHls(int r, int g, int b) {
         float rf = r / 255f;
         float gf = g / 255f;
@@ -257,6 +286,7 @@ final class Colors {
         return new float[] {h, l, s};
     }
 
+    /** HLS(0~1) → RGB */
     private static Color hlsToRgb(float h, float l, float s) {
         float r;
         float g;
@@ -275,6 +305,7 @@ final class Colors {
         return new Color(clamp(r), clamp(g), clamp(b));
     }
 
+    /** HLS → RGB 변환의 보조 계산 (표준 공식) */
     private static float hue(float p, float q, float t) {
         if (t < 0) {
             t += 1;
@@ -294,6 +325,7 @@ final class Colors {
         return p;
     }
 
+    /** 0~1 값을 0~255 정수로 (반올림, 범위 제한) */
     private static int clamp(float v) {
         return Math.max(0, Math.min(255, Math.round(v * 255)));
     }

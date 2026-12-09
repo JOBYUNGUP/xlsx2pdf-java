@@ -115,6 +115,7 @@ public class XlsxEditor implements Closeable {
     private final Map<String, XSSFFont> fontCache = new HashMap<String, XSSFFont>();
     private XSSFSheet sheet;
 
+    /** 처음 편집할 시트는 첫 번째 일반 시트 (시트가 없으면 "Sheet1"을 만듦) */
     private XlsxEditor(XSSFWorkbook wb, List<String> removedItems) {
         this.wb = wb;
         this.removedItems = removedItems;
@@ -133,6 +134,7 @@ public class XlsxEditor implements Closeable {
         return open(xlsx, new XlsxSanitizer());
     }
 
+    /** 파일을 지정한 검사기로 검사한 뒤 엽니다. */
     public static XlsxEditor open(File xlsx, XlsxSanitizer sanitizer) throws IOException {
         try (InputStream in = Files.newInputStream(xlsx.toPath())) {
             return open(in, sanitizer);
@@ -179,6 +181,7 @@ public class XlsxEditor implements Closeable {
 
     // ================================================================== 시트
 
+    /** 모든 시트 이름 (순서대로) */
     public List<String> getSheetNames() {
         List<String> names = new ArrayList<String>();
         for (int i = 0; i < wb.getNumberOfSheets(); i++) {
@@ -187,6 +190,7 @@ public class XlsxEditor implements Closeable {
         return names;
     }
 
+    /** 지금 편집 중인 시트 이름 */
     public String getCurrentSheetName() {
         return sheet.getSheetName();
     }
@@ -214,6 +218,7 @@ public class XlsxEditor implements Closeable {
         return select(wb.createSheet(name));
     }
 
+    /** 편집할 시트 바꾸기 (차트 시트는 셀이 없어 거부) */
     private XlsxEditor select(XSSFSheet s) {
         if (s instanceof XSSFChartSheet) {
             throw new IllegalArgumentException("차트 시트는 편집할 수 없습니다: " + s.getSheetName());
@@ -236,6 +241,7 @@ public class XlsxEditor implements Closeable {
         return this;
     }
 
+    /** 숫자 넣기 (NaN·무한대는 Excel에 저장할 수 없어 거부) */
     public XlsxEditor setNumber(String cell, double value) {
         if (Double.isNaN(value) || Double.isInfinite(value)) {
             throw new IllegalArgumentException("숫자가 아닌 값은 넣을 수 없습니다: " + value);
@@ -244,6 +250,7 @@ public class XlsxEditor implements Closeable {
         return this;
     }
 
+    /** 논리값(TRUE/FALSE) 넣기 */
     public XlsxEditor setBoolean(String cell, boolean value) {
         cell(cell).setCellValue(value);
         return this;
@@ -268,6 +275,7 @@ public class XlsxEditor implements Closeable {
         return setDate(cell, date, midnight ? "yyyy-mm-dd" : "yyyy-mm-dd hh:mm");
     }
 
+    /** 날짜 넣기: 셀에 날짜 형식이 없으면 기본 형식을 함께 적용 (없으면 일련번호 숫자로 보임) */
     private XlsxEditor setDate(String address, Date date, String defaultFormat) {
         XSSFCell c = cell(address);
         c.setCellValue(date);
@@ -568,6 +576,7 @@ public class XlsxEditor implements Closeable {
         return this;
     }
 
+    /** 그림 파일을 범위에 맞춰 넣습니다 (바이트 배열 판과 같음). */
     public XlsxEditor addImageInRange(String range, File image, boolean keepAspectRatio) throws IOException {
         return addImageInRange(range, readImage(image), keepAspectRatio);
     }
@@ -613,10 +622,12 @@ public class XlsxEditor implements Closeable {
         return new long[] { i, rest };
     }
 
+    /** 열 너비 (EMU, 숨긴 열은 0) */
     private long columnEmu(int col) {
         return sheet.isColumnHidden(col) ? 0 : Math.round(sheet.getColumnWidthInPixels(col) * EMU_PER_PX);
     }
 
+    /** 행 높이 (EMU, 숨긴 행은 0) */
     private long rowEmu(int row) {
         XSSFRow r = sheet.getRow(row);
         if (r != null && r.getZeroHeight()) {
@@ -626,6 +637,7 @@ public class XlsxEditor implements Closeable {
         return Math.round(pt * EMU_PER_PT);
     }
 
+    /** 그림 데이터 검사: 크기·개수 제한, 형식(PNG·JPEG·GIF만, 파일 머리로 판별), 가로·세로 화소 수 읽기 */
     private Image image(byte[] data) {
         if (data == null || data.length == 0) {
             throw new IllegalArgumentException("그림 데이터가 없습니다.");
@@ -675,6 +687,7 @@ public class XlsxEditor implements Closeable {
         return new Image(data, type, w, h);
     }
 
+    /** 그림 파일 읽기 (크기 제한 검사) */
     private static byte[] readImage(File file) throws IOException {
         if (file.length() > MAX_IMAGE_BYTES) {
             throw new IllegalArgumentException("그림 파일이 너무 큽니다(최대 " + (MAX_IMAGE_BYTES >> 20) + "MB).");
@@ -693,6 +706,7 @@ public class XlsxEditor implements Closeable {
         }
     }
 
+    /** 데이터가 주어진 바이트로 시작하는지 (파일 형식 판별) */
     private static boolean startsWith(byte[] data, int... prefix) {
         if (data.length < prefix.length) {
             return false;
@@ -705,6 +719,7 @@ public class XlsxEditor implements Closeable {
         return true;
     }
 
+    /** 검사를 마친 그림: 데이터, POI 그림 형식, 화소 크기 */
     private static final class Image {
         final byte[] data;
         final int type;
@@ -792,6 +807,7 @@ public class XlsxEditor implements Closeable {
         return converter.convert(new ByteArrayInputStream(xlsx.toByteArray()), pdf);
     }
 
+    /** 통합 문서를 닫습니다 (저장하지 않음: 먼저 write나 save를 호출). */
     @Override
     public void close() throws IOException {
         wb.close();
@@ -826,6 +842,11 @@ public class XlsxEditor implements Closeable {
 
     // ================================================================== 서식 적용
 
+    /**
+     * 셀에 서식 적용: 셀의 기존 서식을 복사해 지정한 항목만 바꾼 새 서식을 씀.
+     * 같은 (기존 서식, 바꿀 내용) 조합은 캐시해 다시 쓰므로 많은 셀에 적용해도 서식 수가 늘지 않음
+     * (Excel 서식 수 한도 64000개).
+     */
     private void applyFormat(XSSFCell cell, CellFormat f) {
         XSSFCellStyle base = cell.getCellStyle();
         String key = base.getIndex() + "|" + f.key();
@@ -843,6 +864,7 @@ public class XlsxEditor implements Closeable {
         cell.setCellStyle(style);
     }
 
+    /** CellFormat에 지정된 항목만 서식에 반영 */
     private void apply(XSSFCellStyle st, XSSFCellStyle base, CellFormat f) {
         if (f.hasFontChange()) {
             st.setFont(font(base.getFont(), f));
@@ -951,6 +973,7 @@ public class XlsxEditor implements Closeable {
         return nf;
     }
 
+    /** "#RRGGBB" → POI 색 */
     private XSSFColor color(String hex) {
         StylesTable styles = wb.getStylesSource();
         return new XSSFColor(CellFormat.rgb(hex), styles.getIndexedColors());
@@ -958,11 +981,13 @@ public class XlsxEditor implements Closeable {
 
     // ================================================================== 주소
 
+    /** 주소("B3")의 셀 (없으면 만듦) */
     private XSSFCell cell(String address) {
         CellReference r = ref(address);
         return cell(r.getRow(), r.getCol());
     }
 
+    /** (행, 열) 셀 (행·셀이 없으면 만듦) */
     private XSSFCell cell(int row, int col) {
         XSSFRow r = sheet.getRow(row);
         if (r == null) {
@@ -981,6 +1006,7 @@ public class XlsxEditor implements Closeable {
         return c;
     }
 
+    /** 셀 주소 해석·검사 (Excel 범위 밖이면 IllegalArgumentException) */
     private static CellReference ref(String address) {
         if (address == null) {
             throw new IllegalArgumentException("셀 주소가 없습니다.");
@@ -1017,6 +1043,7 @@ public class XlsxEditor implements Closeable {
         return r;
     }
 
+    /** 열 이름("A", "BC") → 열 번호 (0부터) */
     private static int column(String column) {
         if (column == null || !COLUMN.matcher(column.trim()).matches()) {
             throw new IllegalArgumentException("열 이름 형식이 올바르지 않습니다(예: A, BC): " + column);
@@ -1028,12 +1055,14 @@ public class XlsxEditor implements Closeable {
         return col;
     }
 
+    /** 행 번호 범위 검사 (0부터) */
     private static void checkRow(int row) {
         if (row < 0 || row > SpreadsheetVersion.EXCEL2007.getLastRowIndex()) {
             throw new IllegalArgumentException("행 번호는 1~1048576 사이여야 합니다: " + (row + 1));
         }
     }
 
+    /** 시트 이름 규칙 검사 (1~31자, 금지 문자 없음, 다른 시트와 겹치지 않음) */
     private void checkSheetName(String name) {
         if (name == null || name.trim().isEmpty() || name.length() > 31) {
             throw new IllegalArgumentException("시트 이름은 1~31자여야 합니다.");
@@ -1051,6 +1080,7 @@ public class XlsxEditor implements Closeable {
         }
     }
 
+    /** 첫 번째 일반 시트 (차트 시트 제외) */
     private static XSSFSheet firstEditableSheet(XSSFWorkbook wb) {
         for (int i = 0; i < wb.getNumberOfSheets(); i++) {
             if (!(wb.getSheetAt(i) instanceof XSSFChartSheet)) {

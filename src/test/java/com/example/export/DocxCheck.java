@@ -56,6 +56,7 @@ final class DocxCheck {
         return failures;
     }
 
+    /** 샘플 docx를 PDF·HTML로 변환해 확인하고 결과를 돌려줌 (실패 수는 SampleRunner가 합산) */
     static DocxCheck run(File[] samples, XlsxToPdfConverter converter, File outDir) throws Exception {
         DocxCheck c = new DocxCheck(converter, outDir);
         File gen = new File(c.dir, "generated");

@@ -37,12 +37,15 @@ public class HtmlToXlsxConverter {
             "<meta[^>]*charset\\s*=\\s*[\"']?\\s*([a-zA-Z0-9_.:-]+)", Pattern.CASE_INSENSITIVE);
     private static final int MAX_DEPTH = 512;
 
+    /** 글꼴 목록·설정·동시 실행 제한을 가진 엑셀 변환기 (공유 가능) */
     private final XlsxToPdfConverter engine;
 
+    /** 기본 설정으로 생성 (서버 글꼴 폴더를 검색하므로 시간이 걸림: 한 번만 만들어 재사용) */
     public HtmlToXlsxConverter() throws IOException {
         this(new ConversionOptions());
     }
 
+    /** 지정한 설정으로 생성 */
     public HtmlToXlsxConverter(ConversionOptions options) throws IOException {
         this(new XlsxToPdfConverter(options));
     }
@@ -103,6 +106,7 @@ public class HtmlToXlsxConverter {
         });
     }
 
+    /** 입력을 최대 limit바이트까지만 읽음 (넘으면 거부: 매우 큰 HTML로 메모리를 고갈시키는 공격 방지) */
     private static byte[] readLimited(InputStream in, long limit) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] b = new byte[65536];

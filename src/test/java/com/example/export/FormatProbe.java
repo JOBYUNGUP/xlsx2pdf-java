@@ -76,6 +76,7 @@ public final class FormatProbe {
     private FormatProbe() {
     }
 
+    /** 명령: make / compare / printgrid (사용법은 클래스 주석) */
     public static void main(String[] args) throws Exception {
         if (args.length >= 2 && args[0].equals("make")) {
             int from = args.length >= 4 ? Integer.parseInt(args[2]) : 0;
@@ -149,6 +150,7 @@ public final class FormatProbe {
         printGrid(dir, PG_FONTS, PG_SIZES);
     }
 
+    /** 글꼴 × 크기별 테두리 격자 xlsx를 만듦 (Excel 인쇄 결과와 칸 크기 비교용) */
     static void printGrid(File dir, String[] fonts, double[] sizes) throws Exception {
         dir.mkdirs();
         int k = 0;
@@ -288,6 +290,7 @@ public final class FormatProbe {
         wb.close();
     }
 
+    /** 형식 × 값 시험 파일 생성 (FORMATS[from..to)) */
     static void make(File out, int from, int to) throws Exception {
         XSSFWorkbook wb = new XSSFWorkbook();
         XSSFSheet sh = wb.createSheet("형식");
@@ -322,6 +325,7 @@ public final class FormatProbe {
         System.out.println(out + ": " + (r - 1) + "개 형식 × " + VALUES.length + "개 값");
     }
 
+    /** 시험 행 하나 (형식 이름 + 숫자 값 셀들 + 글자 값 셀들) */
     private static void row(XSSFSheet sh, int r, String label, XSSFCellStyle st) {
         XSSFRow row = sh.createRow(r);
         row.createCell(0).setCellValue(label);
@@ -364,6 +368,7 @@ public final class FormatProbe {
                 : Double.toString(c.getNumericCellValue());
     }
 
+    /** Excel이 보여 준 글자(tsv)와 CellValues 표시 결과를 비교해 다른 것을 출력 (모두 같으면 true) */
     static boolean compare(File xlsx, File tsv) throws Exception {
         List<String> lines = Files.readAllLines(tsv.toPath(), StandardCharsets.UTF_8);
         int fails = 0;

@@ -26,12 +26,15 @@ final class HtmlDom {
     static final class Node {
         /** 요소 이름 (소문자). 글자 노드면 null */
         final String tag;
+        /** 속성 (이름은 소문자, 값은 개체 해석 후). 글자 노드면 빈 맵 */
         final Map<String, String> attrs;
+        /** 자식 노드 (글자 노드면 빈 목록) */
         final List<Node> children;
         /** 글자 노드의 내용 (개체 해석 후) */
         final String text;
         Node parent;
 
+        /** 요소 노드 */
         Node(String tag, Map<String, String> attrs) {
             this.tag = tag;
             this.attrs = attrs;
@@ -39,6 +42,7 @@ final class HtmlDom {
             this.text = null;
         }
 
+        /** 글자 노드 */
         Node(String text) {
             this.tag = null;
             this.attrs = Collections.emptyMap();
@@ -58,6 +62,7 @@ final class HtmlDom {
             return name.equals(tag);
         }
 
+        /** class 속성에 그 이름이 있는지 (공백으로 나눈 낱말 단위) */
         boolean hasClass(String c) {
             String v = attrs.get("class");
             if (v == null) {
@@ -71,6 +76,7 @@ final class HtmlDom {
             return false;
         }
 
+        /** 자식 추가 */
         void add(Node n) {
             n.parent = this;
             children.add(n);
@@ -109,6 +115,7 @@ final class HtmlDom {
             return sb.toString();
         }
 
+        /** 자손 글자를 모두 이어 붙임 */
         private void appendText(StringBuilder sb) {
             if (isText()) {
                 sb.append(text);
@@ -136,14 +143,18 @@ final class HtmlDom {
             "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul",
             "figure", "figcaption", "details", "summary", "menu"));
 
+    /** 해석할 HTML 전체 */
     private final String s;
     private final int maxNodes;
     private final int maxDepth;
+    /** 읽는 위치 */
     private int pos;
     private int nodes;
     private final Node root = new Node("#document", new LinkedHashMap<String, String>());
+    /** 열린 요소 스택 (맨 아래는 문서 뿌리) */
     private final List<Node> stack = new ArrayList<Node>();
 
+    /** 해석기 (parse로만 만듦) */
     private HtmlDom(String s, int maxNodes, int maxDepth) {
         this.s = s;
         this.maxNodes = maxNodes;
@@ -175,6 +186,7 @@ final class HtmlDom {
         return stack.get(stack.size() - 1);
     }
 
+    /** 처음부터 끝까지 읽으며 글자와 태그를 처리 */
     private void run() throws ConversionLimitException {
         int n = s.length();
         StringBuilder text = new StringBuilder();
@@ -206,6 +218,7 @@ final class HtmlDom {
         flushText(text);
     }
 
+    /** 모아 둔 글자를 개체 해석 후 글자 노드로 추가 */
     private void flushText(StringBuilder text) throws ConversionLimitException {
         if (text.length() == 0) {
             return;
@@ -222,12 +235,14 @@ final class HtmlDom {
         cur.add(new Node(t));
     }
 
+    /** 노드 수 제한 검사 (거대한 HTML로 메모리를 고갈시키는 공격 방지) */
     private void count() throws ConversionLimitException {
         if (++nodes > maxNodes) {
             throw new ConversionLimitException("HTML 요소 수가 제한(" + maxNodes + "개)을 넘었습니다.");
         }
     }
 
+    /** 주석(&lt;!-- --&gt;), DOCTYPE, 처리 명령(&lt;? ?&gt;) 건너뛰기 */
     private void markup() {
         if (s.startsWith("<!--", pos)) {
             int e = s.indexOf("-->", pos + 4);
@@ -242,11 +257,13 @@ final class HtmlDom {
         skipTo('>');   // <!DOCTYPE ...> 등은 무시 (DTD·개체 정의를 해석하지 않음)
     }
 
+    /** ch 다음 위치로 이동 (없으면 끝으로) */
     private void skipTo(char ch) {
         int e = s.indexOf(ch, pos);
         pos = e < 0 ? s.length() : e + 1;
     }
 
+    /** 닫는 태그: 스택에서 같은 이름 요소를 찾아 닫음 (표·셀 경계는 넘지 않음, 짝이 없으면 무시) */
     private void endTag() {
         int p = pos + 2;
         int st = p;
@@ -278,6 +295,7 @@ final class HtmlDom {
         }
     }
 
+    /** closing 태그를 찾을 때 넘으면 안 되는 열린 요소인지 (셀 안의 &lt;/div&gt;가 표 밖을 닫지 않게) */
     private static boolean isBoundary(String open, String closing) {
         if (closing.equals("table")) {
             return false;
@@ -288,6 +306,7 @@ final class HtmlDom {
         return open.equals("td") || open.equals("th") || open.equals("table") || open.equals("caption");
     }
 
+    /** 여는 태그: 이름·속성 읽기, 빈 요소(br, img …) 처리, script·style 등 원문 요소의 내용 처리 */
     private void startTag() throws ConversionLimitException {
         int p = pos + 1;
         int st = p;
@@ -356,6 +375,7 @@ final class HtmlDom {
         open(name, attrs, selfClose);
     }
 
+    /** 요소 열기 (표 구조가 빠졌으면 tr을 만들어 줌) */
     private void open(String name, Map<String, String> attrs, boolean selfClose) throws ConversionLimitException {
         implicitClose(name);
         Node cur = current();
@@ -394,6 +414,7 @@ final class HtmlDom {
         push(el);
     }
 
+    /** 스택에 넣기 (중첩 깊이 제한 검사: 깊은 재귀로 스택이 넘치는 것 방지) */
     private void push(Node el) throws ConversionLimitException {
         if (stack.size() > maxDepth) {
             throw new ConversionLimitException("HTML 중첩 깊이가 제한(" + maxDepth + "단계)을 넘었습니다.");
@@ -423,6 +444,7 @@ final class HtmlDom {
         }
     }
 
+    /** 새 행 앞에서 아직 열린 셀을 닫음 */
     private void closeCellBeforeRow() {
         for (int i = stack.size() - 1; i > 0; i--) {
             Node n = stack.get(i);
@@ -451,6 +473,7 @@ final class HtmlDom {
         }
     }
 
+    /** targets 요소를 찾아 그 위까지 닫음 (stops 요소를 만나면 멈춤) */
     private void closeUpTo(String[] targets, String[] stops) {
         for (int i = stack.size() - 1; i > 0; i--) {
             Node n = stack.get(i);
@@ -470,6 +493,7 @@ final class HtmlDom {
         }
     }
 
+    /** 대소문자 무시 검색 */
     private static int indexOfIgnoreCase(String s, String what, int from) {
         int n = what.length();
         for (int i = from; i + n <= s.length(); i++) {
@@ -561,6 +585,7 @@ final class HtmlDom {
         return i + 1;
     }
 
+    /** 숫자 문자 참조 값 → 유효한 코드 포인트 (잘못된 값은 U+FFFD, 0x80~0x9F는 Windows-1252로) */
     private static int validCodePoint(long cp) {
         if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
             return 0xFFFD;
@@ -575,6 +600,7 @@ final class HtmlDom {
         return (int) cp;
     }
 
+    /** 이름 문자 참조 표 (자주 쓰는 것만, 외부 DTD 없이 내장) */
     private static final Map<String, Integer> ENTITIES = new HashMap<String, Integer>();
 
     static {

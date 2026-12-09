@@ -27,6 +27,11 @@ final class DocxStyles implements DocxProps.Theme {
     private final Map<String, Color> clrMap = new HashMap<String, Color>();
     private String eastAsiaLang = "ko-KR";
 
+    /**
+     * @param stylesXml styles.xml (없으면 null)
+     * @param theme     테마 (색·글꼴, 없으면 null)
+     * @param settings  settings.xml 뿌리 요소 (색 대응표 clrSchemeMapping 등)
+     */
     DocxStyles(Document stylesXml, Document theme, Element settings) {
         if (theme != null) {
             readTheme(theme.getDocumentElement());
@@ -125,6 +130,7 @@ final class DocxStyles implements DocxProps.Theme {
 
     // ------------------------------------------------------------------ 테마
 
+    /** 테마의 색 구성과 글꼴 구성(본문/제목, 문자 체계별) 읽기 */
     private void readTheme(Element root) {
         Element te = DocxXml.child(root, "a", "themeElements");
         Element cs = DocxXml.child(te, "a", "clrScheme");
@@ -163,6 +169,7 @@ final class DocxStyles implements DocxProps.Theme {
         }
     }
 
+    /** 글꼴 구성 항목 등록 (typeface가 있을 때만) */
     private void put(String key, Element e) {
         if (e != null) {
             String t = e.getAttribute("typeface");
@@ -172,6 +179,7 @@ final class DocxStyles implements DocxProps.Theme {
         }
     }
 
+    /** Word 테마 색 이름(dark1 등) → 테마 XML 이름(dk1 등) */
     private static String scheme(String wordName) {
         switch (wordName) {
             case "dark1":
@@ -195,6 +203,7 @@ final class DocxStyles implements DocxProps.Theme {
         }
     }
 
+    /** 테마 색 이름 → 색 */
     @Override
     public Color color(String themeColor) {
         if (themeColor == null) {
@@ -252,6 +261,7 @@ final class DocxStyles implements DocxProps.Theme {
         return fontScheme.get("minor|latin");
     }
 
+    /** 제목 글꼴 (한국어면 테마의 한글 제목 글꼴 우선) */
     String majorFont(boolean korean) {
         if (korean) {
             String h = themeFont("majorEastAsia");
@@ -262,6 +272,7 @@ final class DocxStyles implements DocxProps.Theme {
         return fontScheme.get("major|latin");
     }
 
+    /** 언어 태그 → 테마 글꼴 문자 체계 (ko → Hang, ja → Jpan …, 없으면 Hang) */
     private static String scriptOf(String lang) {
         if (lang == null) {
             return "Hang";
@@ -402,6 +413,7 @@ final class DocxStyles implements DocxProps.Theme {
         final Map<String, List<Element>> conditional = new HashMap<String, List<Element>>();
     }
 
+    /** 표 스타일 (없으면 기본 표 스타일), 기반 스타일을 따라가며 속성을 합침 */
     TableStyle tableStyle(String id) {
         TableStyle ts = new TableStyle();
         String sid = id != null && styles.containsKey(id) ? id : defaultTable;

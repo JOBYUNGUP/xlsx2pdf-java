@@ -142,6 +142,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
             return sb.toString();
         }
 
+        /** 아직 출력하지 않은 글꼴 클래스 CSS (슬라이드마다 새로 생긴 것만) */
         private String newFontCss() {
             StringBuilder sb = new StringBuilder();
             int i = 0;
@@ -174,6 +175,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 채우기·선
 
+    /** 채우기 → &lt;path&gt; (그라데이션·무늬는 defs 정의를 참조, 그 밖의 칠은 그림으로) */
     @Override
     protected void doFill(Shape shape) {
         if (clippedOut()) {
@@ -222,6 +224,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         close();
     }
 
+    /** 선 → &lt;path&gt; stroke (굵기·끝 모양·이음·점선, 그라데이션 선은 대표 색) */
     @Override
     protected void doStroke(Shape shape, BasicStroke s) {
         if (clippedOut()) {
@@ -280,6 +283,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         close();
     }
 
+    /** 점선 무늬에 길이가 있는지 (모두 0이면 실선으로) */
     private static boolean positive(float[] dash) {
         float sum = 0;
         for (float d : dash) {
@@ -418,6 +422,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         return any ? sb.toString() : null;
     }
 
+    /** 변환 행렬 → transform 속성 (단위 행렬이면 생략) */
     private static void transformAttr(StringBuilder sb, AffineTransform t) {
         if (t == null || t.isIdentity()) {
             return;
@@ -451,6 +456,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 그라데이션·무늬
 
+    /** SVG 그라데이션으로 나타낼 수 있는 칠인지 */
     private static boolean gradient(Paint p) {
         if (!(p instanceof LinearGradientPaint) && !(p instanceof RadialGradientPaint)) {
             return false;
@@ -467,6 +473,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         return true;
     }
 
+    /** 선형·원형 그라데이션 정의 (defs, 사용자 좌표 기준) */
     private String gradientDef(MultipleGradientPaint p) {
         String id = sink.res.id("g");
         StringBuilder d = sink.defs;
@@ -519,6 +526,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
                 && a.getHeight() > 0.01 && (long) img.getWidth() * img.getHeight() <= 16_000_000L;
     }
 
+    /** 타일 그림 무늬 정의 */
     private String patternDef(TexturePaint tp) {
         BufferedImage img = tp.getImage();
         String src = imageId(img, null, null);
@@ -539,6 +547,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 그림으로 채우기
 
+    /** SVG로 나타낼 수 없는 칠(경로 그라데이션 등): 보이는 영역만 그림으로 그려 도형 모양으로 잘라 넣음 (화소 수 상한) */
     private void raster(Shape shape, Paint p) {
         Shape dev = transform.createTransformedShape(shape);
         Rectangle2D b = dev.getBounds2D();
@@ -591,6 +600,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 그림
 
+    /** 그림 → &lt;image&gt; (같은 그림은 한 번만 정의하고 &lt;use&gt;로 재사용) */
     @Override
     protected void doImage(BufferedImage img, byte[] encoded, String contentType, int w, int h, AffineTransform at) {
         if (clippedOut() || w <= 0 || h <= 0) {
@@ -676,6 +686,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         return define(key, img, "image/png", png.toByteArray(), img.getWidth(), img.getHeight(), sz);
     }
 
+    /** 그림 정의 추가 (JPEG·PNG 원본은 그대로 data URI, 해독한 그림은 PNG로) */
     private String define(String key, BufferedImage img, String mime, byte[] data, int w, int h,
             Map<String, int[]> sz) {
         Resources r = sink.res;
@@ -715,6 +726,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 글자
 
+    /** 글자 → &lt;text&gt;/&lt;tspan&gt; (글꼴 클래스, 위치, textLength로 폭 맞춤, 링크는 &lt;a&gt;) */
     @Override
     protected void doText(TextPiece p) {
         if (clippedOut()) {
@@ -815,6 +827,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         k.pendText.append(noBreak(p.text));
     }
 
+    /** 글꼴 CSS 클래스 (같은 글꼴·굵기·기울임은 같은 클래스) */
     private String fontClass(TextPiece p) {
         StringBuilder decl = new StringBuilder("font-family:").append(Html.fontFamily(p.family));
         if (p.bold) {
@@ -831,6 +844,7 @@ final class SvgGraphics2D extends VectorGraphics2D {
         return s.indexOf('\n') < 0 && s.indexOf('\t') < 0 ? s : s.replace('\n', ' ').replace('\t', ' ');
     }
 
+    /** 칠의 대표 색 (그라데이션이면 첫 색) */
     private static Color representative(Paint p) {
         if (p instanceof MultipleGradientPaint) {
             return ((MultipleGradientPaint) p).getColors()[0];

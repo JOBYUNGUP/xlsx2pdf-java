@@ -27,12 +27,15 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
  */
 public class PptxConverter {
 
+    /** 글꼴 목록·설정·동시 실행 제한을 가진 엑셀 변환기 (pptx 안의 차트도 이 엔진으로 그림) */
     private final XlsxToPdfConverter engine;
 
+    /** 기본 설정으로 생성 (서버 글꼴 폴더를 검색하므로 시간이 걸림: 한 번만 만들어 재사용) */
     public PptxConverter() throws IOException {
         this(new ConversionOptions());
     }
 
+    /** 지정한 설정으로 생성 */
     public PptxConverter(ConversionOptions options) throws IOException {
         this(new XlsxToPdfConverter(options));
     }
@@ -110,6 +113,10 @@ public class PptxConverter {
         });
     }
 
+    /**
+     * 슬라이드마다 SVG 하나를 만들어 HTML 한 파일에 이어 붙임.
+     * 글꼴·그림은 Resources가 문서 전체에서 한 번만 정의해 재사용 (같은 그림이 여러 슬라이드에 있어도 한 번만 들어감).
+     */
     private void renderHtml(Path pptx, OutputStream out, ConversionReport report) throws IOException {
         // 글자 폭 계산(차트 배치)에만 쓰는 PDF 문서
         try (final PDDocument doc = new PDDocument()) {
@@ -185,6 +192,7 @@ public class PptxConverter {
         }
     }
 
+    /** 슬라이드마다 PDF 쪽 하나 (쪽 크기 = 슬라이드 크기), PdfGraphics2D로 벡터 그대로 그림 */
     private void renderPdf(Path pptx, OutputStream out, ConversionReport report) throws IOException {
         try (final PDDocument doc = new PDDocument()) {
             final DocFonts fonts = engine.newDocFonts(doc, report);

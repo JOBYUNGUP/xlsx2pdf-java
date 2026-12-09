@@ -12,9 +12,16 @@ import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFTable;
 
-/** Excel 표(목록)의 스타일 (머리글 색, 줄무늬, 첫 열 강조 등) */
+/**
+ * Excel 표(목록, ListObject)의 스타일 적용기 — 머리글 색, 줄무늬, 첫 열·마지막 열 강조, 요약 행.
+ * <p>표 스타일은 "전체 표, 줄무늬, 첫 열, 머리글 행 …" 같은 영역별 차등 서식(dxf)의 묶음입니다.
+ * 엑셀은 셀이 속한 영역의 서식을 정해진 순서(전체 표 → 줄무늬 → 마지막/첫 열 → 머리글/요약 행 → 모서리 셀)로
+ * 겹쳐 그리므로 {@link #apply}도 같은 순서로 쌓습니다.
+ * <p>셀에 직접 지정한 채우기·테두리·글꼴이 있으면 그것이 우선합니다 (표 스타일은 빈 자리만 채움).
+ */
 final class TableStyles {
 
+    /** 시트 안 표 하나: 범위(r1~r2, c1~c2), 머리글·요약 행 수, 스타일과 표시 옵션 */
     private static final class Entry {
         int r1;
         int c1;
@@ -29,6 +36,7 @@ final class TableStyles {
     private final List<Entry> tables = new ArrayList<Entry>();
     private final Styles styles;
 
+    /** 시트의 표 목록을 읽음 (스타일이 없거나 읽을 수 없는 표는 건너뜀) */
     TableStyles(XSSFSheet sheet, Styles styles, ConversionReport report) {
         this.styles = styles;
         for (XSSFTable t : sheet.getTables()) {
@@ -56,6 +64,7 @@ final class TableStyles {
         }
     }
 
+    /** 스타일이 있는 표가 없는지 (없으면 셀마다 검사하지 않음) */
     boolean isEmpty() {
         return tables.isEmpty();
     }
@@ -162,6 +171,7 @@ final class TableStyles {
         }
     }
 
+    /** 줄무늬 한 띠의 행·열 수 (기본 1) */
     private static int stripe(TableStyle s, TableStyleType t) {
         try {
             DifferentialStyleProvider p = s.getStyle(t);
@@ -171,6 +181,10 @@ final class TableStyles {
         }
     }
 
+    /*
+     * regionTop/Bottom/Left/Right: 영역 종류별로 셀이 속한 영역의 가장자리 행·열.
+     * 셀이 그 가장자리에 있으면 바깥 테두리, 아니면 안쪽 테두리를 적용하기 위해 씀.
+     */
     private static int regionTop(TableStyleType t, Entry e, int r) {
         switch (t) {
             case headerRow:

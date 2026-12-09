@@ -48,6 +48,7 @@ class SlidePaint extends DrawPaint {
         Paint stretch(PaintStyle.TexturePaint fill, java.awt.geom.Rectangle2D bounds);
     }
 
+    /** 그림 채우기: 늘이기(scale 없음)면 이 모듈 그림 채우기(벡터 출력에 원본 그림), 바둑판식이면 POI 기본 */
     @Override
     protected Paint getTexturePaint(PaintStyle.TexturePaint fill, Graphics2D graphics) {
         Object h = graphics == null ? null : graphics.getRenderingHint(org.apache.poi.sl.draw.Drawable.IMAGE_RENDERER);
@@ -68,6 +69,7 @@ class SlidePaint extends DrawPaint {
         return color(fill.getSolidColor(), modifier);
     }
 
+    /** 그라데이션: 색을 먼저 보정(tint/shade 등)하고, 선형은 길이 보정, 경로형(사각형·원형)은 PathGradient로 */
     @Override
     protected Paint getGradientPaint(final GradientPaint fill, Graphics2D graphics) {
         ColorStyle[] src = fill.getGradientColors();
@@ -237,6 +239,12 @@ class SlidePaint extends DrawPaint {
         private final boolean circle;
         private final boolean opaque;
 
+        /**
+         * @param fillTo 가운데 사각형 (도형 크기 비율 여백, null이면 가운데 점)
+         * @param f      정지점 위치 (0~1, 오름차순)
+         * @param c      정지점 색
+         * @param circle true면 원형, false면 사각형 퍼짐
+         */
         PathGradient(java.awt.geom.Rectangle2D bounds, Insets2D fillTo, float[] f, Color[] c, boolean circle) {
             this.bounds = bounds;
             Insets2D in = fillTo == null ? new Insets2D(0.5, 0.5, 0.5, 0.5) : fillTo;
@@ -263,6 +271,7 @@ class SlidePaint extends DrawPaint {
             return opaque ? OPAQUE : TRANSLUCENT;
         }
 
+        /** 점 (x, y)의 그라데이션 위치 (가운데 사각형 안이면 0, 도형 가장자리 1) */
         double position(double x, double y) {
             double dx = 0;
             double dy = 0;
@@ -280,6 +289,7 @@ class SlidePaint extends DrawPaint {
             return Math.max(0, Math.min(1, t));
         }
 
+        /** 위치 t의 색 (정지점 사이 선형 보간) */
         int argb(double t) {
             int i = 0;
             while (i < f.length - 1 && t > f[i + 1]) {
@@ -297,6 +307,7 @@ class SlidePaint extends DrawPaint {
             return col.getRGB();
         }
 
+        /** 래스터 칠하기 (화소마다 위치를 계산) */
         @Override
         public java.awt.PaintContext createContext(java.awt.image.ColorModel cm, java.awt.Rectangle deviceBounds,
                 java.awt.geom.Rectangle2D userBounds, java.awt.geom.AffineTransform xform,
@@ -408,6 +419,7 @@ class SlidePaint extends DrawPaint {
         }
     }
 
+    /** XML 객체 속성 값 */
     private static String attr(org.apache.xmlbeans.XmlObject o, String name) {
         org.apache.xmlbeans.XmlCursor c = o.newCursor();
         try {
@@ -449,6 +461,7 @@ class SlidePaint extends DrawPaint {
         return new java.awt.TexturePaint(img, new java.awt.geom.Rectangle2D.Double(0, 0, 6, 6));
     }
 
+    /** 무늬 이름(prst) → 8행 비트 무늬 (PowerPoint 무늬 모양) */
     private static int[] patternRows(String p) {
         switch (p) {
             case "pct5": return r(0x80, 0, 0, 0, 0x08, 0, 0, 0);
@@ -623,6 +636,7 @@ class SlidePaint extends DrawPaint {
         return new Color(to255(r), to255(g), to255(b), to255(a));
     }
 
+    /** 색 성분에 배율(mod, 1/1000 %)과 더하기(off) 적용 */
     private static double modOff(double v, int mod, double off) {
         if (mod != -1) {
             v *= mod / 100000.0;
@@ -650,6 +664,7 @@ class SlidePaint extends DrawPaint {
         return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
     }
 
+    /** RGB(0~1) → {H, S, L} */
     static double[] toHsl(double r, double g, double b) {
         double max = Math.max(r, Math.max(g, b));
         double min = Math.min(r, Math.min(g, b));
@@ -671,6 +686,7 @@ class SlidePaint extends DrawPaint {
         return new double[] {h, s, l};
     }
 
+    /** HSL → RGB(0~1) */
     static double[] fromHsl(double h, double s, double l) {
         if (s == 0) {
             return new double[] {l, l, l};
@@ -680,6 +696,7 @@ class SlidePaint extends DrawPaint {
         return new double[] {hue(p, q, h + 1.0 / 3), hue(p, q, h), hue(p, q, h - 1.0 / 3)};
     }
 
+    /** HSL → RGB 보조 계산 */
     private static double hue(double p, double q, double t) {
         if (t < 0) {
             t += 1;

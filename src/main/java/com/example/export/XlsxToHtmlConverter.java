@@ -62,12 +62,15 @@ public class XlsxToHtmlConverter {
 
     private static final Pattern SRC_RECT = Pattern.compile("<a:srcRect\\b([^>]*)/?>");
 
+    /** 글꼴 목록·설정·동시 실행 제한을 가진 엑셀 변환기 (공유 가능) */
     private final XlsxToPdfConverter engine;
 
+    /** 기본 설정으로 생성 (서버 글꼴 폴더를 검색하므로 시간이 걸림: 한 번만 만들어 재사용) */
     public XlsxToHtmlConverter() throws IOException {
         this(new ConversionOptions());
     }
 
+    /** 지정한 설정으로 생성 */
     public XlsxToHtmlConverter(ConversionOptions options) throws IOException {
         this(new XlsxToPdfConverter(options));
     }
@@ -113,6 +116,7 @@ public class XlsxToHtmlConverter {
 
     // ================================================================== 변환
 
+    /** 시트 하나의 출력 준비물: 모델, 사용 범위, 그림 목록 (차트 시트면 chart) */
     private static final class SheetJob {
         XSSFSheet sheet;
         SheetModel model;
@@ -123,6 +127,14 @@ public class XlsxToHtmlConverter {
         float chartH;
     }
 
+    /**
+     * 검사를 마친 xlsx → HTML.
+     * <ol>
+     * <li>1단계: 시트마다 사용 범위와 그림을 모음 (PNG·JPEG·GIF 그림은 그대로, 도형·차트·그 밖의 그림은 PDF로 그린 뒤 PNG로 바꿈)</li>
+     * <li>2단계: 표 본문을 임시 파일에 쓰면서 쓰인 CSS 선언을 클래스로 모음 (클래스 목록이 본문을 다 써야 확정되므로)</li>
+     * <li>3단계: &lt;head&gt;(CSS)를 쓰고 임시 본문을 이어 붙임</li>
+     * </ol>
+     */
     private void render(Path xlsx, OutputStream out, ConversionReport report) throws IOException {
         ConversionOptions o = engine.options();
         XlsxToPdfConverter.Session s = engine.new Session(xlsx, report);
@@ -332,6 +344,7 @@ public class XlsxToHtmlConverter {
         }
     }
 
+    /** 속성 하나 출력 (값 이스케이프) */
     private static void xmlAttr(StringBuilder sb, String name, String value) {
         sb.append(' ').append(name).append("=\"");
         Html.attr(sb, value);
@@ -362,6 +375,7 @@ public class XlsxToHtmlConverter {
         return best;
     }
 
+    /** 문서 머리: 제목, 기본 글꼴, 표 CSS, 셀·글꼴·아이콘 클래스, 인쇄용 CSS */
     private void head(Writer w, Context ctx, ConversionOptions o, List<SheetJob> jobs, Html.Classes cells,
             Html.Classes fonts, Html.Classes icons, StringBuilder tableCss) throws IOException {
         TextStyle base = ctx.defaultFont;
@@ -457,6 +471,7 @@ public class XlsxToHtmlConverter {
         return im;
     }
 
+    /** 그림의 화소 수 (헤더만 읽음, 읽을 수 없으면 -1: 화소 수 제한 검사용) */
     private static long pixels(byte[] data) {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
             Iterator<ImageReader> it = ImageIO.getImageReaders(in);
@@ -481,11 +496,13 @@ public class XlsxToHtmlConverter {
         private final float scale;
         private final List<HtmlSheetWriter.Image> images = new ArrayList<HtmlSheetWriter.Image>();
 
+        /** @param scale HTML 그림 배율 (선명도, 1~4) */
         Rasterizer(XlsxToPdfConverter.Session s, float scale) {
             this.s = s;
             this.scale = scale;
         }
 
+        /** 개체를 회전을 포함한 크기의 쪽에 그리고 그림 자리를 예약 (PNG는 finish에서 한꺼번에 만듦) */
         HtmlSheetWriter.Image add(Drawings.Item it) throws IOException {
             double a = Math.toRadians(it.rotation);
             float bw = (float) (Math.abs(it.w * Math.cos(a)) + Math.abs(it.h * Math.sin(a)));
@@ -508,6 +525,7 @@ public class XlsxToHtmlConverter {
             return im;
         }
 
+        /** 모은 쪽들을 저장해 한 번에 PNG로 렌더링하고 각 그림 자리에 data URI로 채움 */
         void finish(Context ctx) throws IOException {
             if (images.isEmpty()) {
                 return;
@@ -541,6 +559,7 @@ public class XlsxToHtmlConverter {
     private static final class IconRenderer implements HtmlSheetWriter.IconSource {
         private final Map<String, String> cache = new HashMap<String, String>();
 
+        /** 아이콘 PNG data URI (집합·번호·크기별 캐시) */
         @Override
         public String dataUri(String set, int index, float sizePx) {
             String key = set + "|" + index + "|" + Math.round(sizePx * 4);

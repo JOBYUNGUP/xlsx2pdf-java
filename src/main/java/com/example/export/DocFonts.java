@@ -18,13 +18,25 @@ import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 
+/**
+ * 문서(변환 1건) 하나에서 쓰는 글꼴 모음: PDF 삽입 객체, 글자 폭 측정, 글자 단위 대체 글꼴.
+ * <p>글꼴 목록(chain): 요청한 글꼴 → 설정의 기본 글꼴 → 대체 글꼴 목록 순서. 글자마다 앞에서부터 그 글자가 있는
+ * 글꼴을 고릅니다({@link #pick}). 예: Calibri로 지정된 한글은 Calibri에 한글이 없으므로 맑은 고딕으로 그려짐.
+ * <p>서버에 없는 글꼴은 설정의 "이름 바꿔 쓰기" 표(Calibri → Carlito 등)를 먼저 보고, 그래도 없으면 기본 글꼴로
+ * 대체하며 보고서에 경고를 남깁니다. 굵게·기울임 글꼴 파일이 없으면 PDF에서 인위적으로 굵게(윤곽선 덧칠)·
+ * 기울여(기울임 변환) 그립니다(syntheticBold/Italic).
+ * <p>PDF에는 실제로 쓴 글자만 넣습니다(부분 삽입, subset). 닫을 때 글꼴 파일 객체를 정리합니다.
+ */
 /** 문서 하나에서 쓰는 글꼴 (PDF 삽입 객체, 글자 폭 측정, 글자 단위 대체 글꼴) */
 final class DocFonts implements Closeable {
 
     /** PDF에 삽입된 글꼴 하나 */
     static final class Font {
+        /** PDF에 넣을 글꼴 (부분 삽입) */
         final PDType0Font pdf;
+        /** 굵은 글꼴 파일이 없어 인위적으로 굵게 그림 */
         final boolean syntheticBold;
+        /** 기울임 글꼴 파일이 없어 인위적으로 기울여 그림 */
         final boolean syntheticItalic;
         final float ascent;   // 1pt 기준
         final float descent;  // 1pt 기준 (양수)
@@ -34,9 +46,13 @@ final class DocFonts implements Closeable {
         final float wordAbove;
         /** 한·중·일 문자 집합을 가진 글꼴 (OS/2 코드 페이지) */
         final boolean eastAsian;
+        /** 글꼴 파일 (폭·커닝·표 읽기용) */
         private final TrueTypeFont ttf;
+        /** 문자 → 글리프 번호 표 */
         private final CmapLookup cmap;
+        /** 글꼴 설계 단위 (보통 1000 또는 2048, 치수를 1pt 기준으로 나눌 때 씀) */
         private final float unitsPerEm;
+        /** 문자별 폭 캐시 */
         private final Map<Integer, Float> widths = new HashMap<Integer, Float>();
         /** 밑줄 위쪽 가장자리의 기준선 아래 거리, 두께 (1pt 기준, post 표) */
         final float underlineTop;
@@ -45,6 +61,7 @@ final class DocFonts implements Closeable {
         final float strikeTop;
         final float strikeThickness;
 
+        /** 글꼴 표(OS/2, post, hhea)에서 밑줄·취소선·위아래 높이 치수를 읽어 둠 */
         Font(PDType0Font pdf, TrueTypeFont ttf, boolean syntheticBold, boolean syntheticItalic) throws IOException {
             this.pdf = pdf;
             this.ttf = ttf;
@@ -175,16 +192,24 @@ final class DocFonts implements Closeable {
         }
     }
 
+    /** 서버 글꼴 목록 */
     private final FontRegistry registry;
+    /** 글꼴을 넣을 PDF 문서 */
     private final PDDocument doc;
     private final String defaultFamily;
+    /** 글자가 없을 때 차례로 찾아볼 글꼴 */
     private final List<String> fallbackFamilies;
+    /** 글꼴 파일·스타일 → 불러온 글꼴 (같은 글꼴을 두 번 넣지 않음) */
     private final Map<String, Font> loaded = new HashMap<String, Font>();
+    /** 이름·스타일 → 글꼴 목록 캐시 */
     private final Map<String, Font[]> chains = new HashMap<String, Font[]>();
+    /** 닫아야 할 글꼴 파일 객체 */
     private final List<Closeable> closeables = new ArrayList<Closeable>();
     private final ConversionReport report;
+    /** 글꼴 이름 바꿔 쓰기 (정규화한 이름 → 대신 쓸 이름) */
     private Map<String, String> substitutes = new HashMap<String, String>();
 
+    /** 이름 바꿔 쓰기 표 설정 (설정의 fontSubstitutes) */
     void setSubstitutes(Map<String, String> map) {
         substitutes = new HashMap<String, String>();
         for (Map.Entry<String, String> e : map.entrySet()) {
@@ -201,6 +226,7 @@ final class DocFonts implements Closeable {
         this.report = report;
     }
 
+    /** 글꼴(또는 바꿔 쓸 글꼴)이 서버에 있는지 */
     boolean available(String family) {
         if (registry.contains(family)) {
             return true;
@@ -236,6 +262,7 @@ final class DocFonts implements Closeable {
         return c;
     }
 
+    /** 글꼴을 불러와 목록 끝에 추가 (없거나 이미 있으면 건너뜀) */
     private void add(List<Font> list, String family, boolean bold, boolean italic) {
         Font f = load(family, bold, italic);
         if (f != null && !list.contains(f)) {
@@ -243,6 +270,7 @@ final class DocFonts implements Closeable {
         }
     }
 
+    /** 글꼴 파일을 읽어 PDF 글꼴로 불러옴 (TTC는 PostScript 이름으로 찾음). 실패하면 null + 경고 */
     private Font load(String family, boolean bold, boolean italic) {
         FontRegistry.Face face = registry.find(family, bold, italic);
         if (face == null) {
@@ -312,6 +340,7 @@ final class DocFonts implements Closeable {
         return out;
     }
 
+    /** 글자를 그릴 글꼴 (목록 앞에서부터 그 글자가 있는 첫 글꼴, 없으면 null: 그 글자는 생략) */
     static Font pick(Font[] chain, int cp) {
         for (Font f : chain) {
             if (f.has(cp)) {
@@ -339,6 +368,7 @@ final class DocFonts implements Closeable {
         return w;
     }
 
+    /** 글꼴 파일 객체 닫기 (PDF 저장 후 호출) */
     @Override
     public void close() {
         for (Closeable c : closeables) {

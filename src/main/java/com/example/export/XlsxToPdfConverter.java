@@ -39,19 +39,31 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  */
 public class XlsxToPdfConverter {
 
+    /** 설정한 기본 글꼴이 서버에 없을 때 차례로 찾아볼 한글 글꼴 */
     private static final List<String> KOREAN_FALLBACKS = Arrays.asList(
             "맑은 고딕", "Malgun Gothic", "나눔고딕", "NanumGothic", "굴림", "Gulim", "돋움", "Dotum", "바탕", "Batang");
 
+    /** 생성 시점의 설정 (이후 바꾸지 않음) */
     private final ConversionOptions options;
+    /** 서버 글꼴 목록 (생성자에서 한 번 검색, 모든 변환이 공유) */
     private final FontRegistry fonts;
+    /** 동시 변환 수 제한 (공정 모드: 먼저 온 요청부터) */
     private final Semaphore permits;
+    /** 실제로 쓰는 기본 글꼴 이름 */
     private final String defaultFamily;
+    /** 임시 작업 폴더 (java.io.tmpdir/xlsx2pdf, 변환마다 하위 폴더를 만들고 끝나면 지움) */
     private final Path workRoot;
 
+    /** 기본 설정으로 생성 (서버 글꼴 폴더를 검색하므로 시간이 걸림: 한 번만 만들어 재사용) */
     public XlsxToPdfConverter() throws IOException {
         this(new ConversionOptions());
     }
 
+    /**
+     * 지정한 설정으로 생성.
+     *
+     * @throws IllegalStateException 기본 글꼴도 한글 대체 글꼴도 찾을 수 없을 때 (글꼴 폴더 설정 오류)
+     */
     public XlsxToPdfConverter(ConversionOptions options) throws IOException {
         this.options = options;
         this.fonts = new FontRegistry(options.getFontDirectories());
@@ -173,10 +185,12 @@ public class XlsxToPdfConverter {
         }
     }
 
+    /** 서버 글꼴 목록 (다른 형식 변환기와 공유) */
     FontRegistry fontRegistry() {
         return fonts;
     }
 
+    /** 설정 */
     ConversionOptions options() {
         return options;
     }
@@ -186,6 +200,7 @@ public class XlsxToPdfConverter {
      * doc은 글자 폭 계산과 그리기에 쓰는 PDF 문서입니다(HTML 변환에서는 저장하지 않음).
      */
     final class Session implements java.io.Closeable {
+        /** 읽기 전용으로 연 패키지 (닫을 때 revert: 원본 파일을 고치지 않음) */
         final OPCPackage pkg;
         final XSSFWorkbook wb;
         final PDDocument doc;
@@ -193,6 +208,7 @@ public class XlsxToPdfConverter {
         final Context ctx;
         final Drawings drawings;
 
+        /** 검사를 마친 파일을 읽기 전용으로 열고 통합 문서·PDF 문서·글꼴·문맥·그림 정보를 준비 (실패하면 모두 닫음) */
         Session(Path xlsx, ConversionReport report) throws IOException {
             try {
                 pkg = OPCPackage.open(xlsx.toFile(), PackageAccess.READ);
@@ -238,6 +254,7 @@ public class XlsxToPdfConverter {
         return f;
     }
 
+    /** 열린 자원을 차례로 닫음 (앞의 것이 실패해도 뒤의 것은 닫힘) */
     private static void closeQuietly(PDDocument doc, DocFonts docFonts, Drawings drawings) throws IOException {
         try {
             if (doc != null) {
@@ -253,6 +270,15 @@ public class XlsxToPdfConverter {
         }
     }
 
+    /**
+     * 검사를 마친 xlsx → PDF.
+     * <ol>
+     * <li>1단계: 보이는 시트마다 시트 모델·그림 목록·인쇄 영역을 만들고 쪽 나누기 계산 (전체 쪽 수를 먼저 알아야
+     * "&amp;N"(총 쪽 수) 머리글과 쪽 수 제한 검사를 할 수 있음)</li>
+     * <li>2단계: 쪽마다 Page.render로 그리기 (차트 시트는 쪽 전체에 차트 하나)</li>
+     * </ol>
+     * 출력할 쪽이 하나도 없으면 Excel처럼 빈 A4 한 쪽을 만듭니다.
+     */
     private void render(Path xlsx, OutputStream out, ConversionReport report) throws IOException {
         Session session = new Session(xlsx, report);
         try {
@@ -357,6 +383,7 @@ public class XlsxToPdfConverter {
         }
     }
 
+    /** 입력을 파일로 복사하되 limit바이트를 넘으면 거부 (거대 업로드 방지) */
     static void copyLimited(InputStream in, Path target, long limit) throws IOException {
         byte[] b = new byte[16384];
         long total = 0;
@@ -372,6 +399,7 @@ public class XlsxToPdfConverter {
         }
     }
 
+    /** 폴더와 그 안의 파일을 모두 지움 (실패는 무시) */
     static void deleteQuietly(Path dir) {
         try {
             Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {

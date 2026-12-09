@@ -23,12 +23,28 @@ import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFHyperlink;
 
+/**
+ * 엑셀 시트의 인쇄 쪽 하나 그리기.
+ * <p>그리는 순서(Excel과 같은 겹침 순서): 행/열 머리글 → 채우기(배경·무늬·그라데이션·데이터 막대) → 눈금선 →
+ * 테두리 → 글자(아이콘 포함) → 그림/도형/차트 → 머리글/바닥글. 마지막으로 하이퍼링크 영역을 PDF 주석으로 붙입니다.
+ * <p>먼저 쪽에 나올 행·열로 "쪽 격자"를 만듭니다({@link #buildGrid}). 인쇄 제목 행·열이 있으면 격자 앞에 붙고,
+ * 숨긴 행·열은 크기 0으로 남깁니다. 격자 칸마다 최종 서식({@link CellLook})과 표시 내용을 한 번만 계산해 둡니다.
+ * <p>엑셀 규칙 재현의 핵심:
+ * <ul>
+ * <li>넘치는 글자: 줄 바꿈 없는 텍스트는 옆의 빈 셀까지 넘쳐 그림 (숫자는 넘치지 않고 ###, 일반 형식은 자릿수를 줄임)</li>
+ * <li>겹치는 테두리: 이웃 셀의 선 중 더 굵은 선을 그림 ({@link CellLook.Line#weight()})</li>
+ * <li>병합 셀: 영역 전체를 한 셀로 보고 왼쪽 위 셀의 값·서식으로 그림 (쪽 경계에 걸쳐도 이어서 그림)</li>
+ * </ul>
+ * 좌표는 쪽 왼쪽 위 기준 pt이며, 인쇄 배율 s를 곱한 값입니다.
+ */
 /** 쪽 하나 그리기: 채우기 → 눈금선 → 테두리 → 글자 → 그림/도형/차트 → 머리글/바닥글 */
 final class Page {
 
     /** 셀 좌우 여백 (Excel 2px) */
     static final float PAD = 1.5f;
+    /** 셀 위아래 여백 (1px) */
     private static final float VPAD = 0.75f;
+    /** 눈금선 색 (Excel 인쇄 눈금선 회색) */
     private static final Color GRIDLINE = new Color(0x50, 0x50, 0x50);
 
     private final Context ctx;
@@ -38,23 +54,30 @@ final class Page {
     private final float s; // 배율
 
     // 쪽 격자 (인쇄 순서: 인쇄 제목 → 본문)
+    /** 격자 행·열 → 시트 행·열 번호 */
     private int[] rows;
     private int[] cols;
+    /** 격자 행 위쪽·열 왼쪽 위치 (쪽 좌표, 끝 경계 포함 길이+1) */
     private float[] top;
     private float[] left;
+    /** 격자 행 높이·열 너비 (배율 적용) */
     private float[] height;
     private float[] width;
     private int bodyRow0; // 본문이 시작하는 격자 번호
     private int bodyCol0;
+    /** 시트 행·열 번호 → 격자 번호 (하이퍼링크·병합 위치 찾기) */
     private final Map<Integer, Integer> rowPos = new HashMap<Integer, Integer>();
     private final Map<Integer, Integer> colPos = new HashMap<Integer, Integer>();
+    /** 격자 칸별 최종 서식·내용 캐시 (필요할 때 계산) */
     private CellLook[][] looks;
     private CellValues.Content[][] contents;
+    /** 격자 바깥 경계 (쪽 좌표) */
     private float gridLeft;
     private float gridTop;
     private float gridRight;
     private float gridBottom;
 
+    /** @param spec 이 쪽의 행·열 범위 */
     Page(Context ctx, SheetModel m, PrintLayout pl, PrintLayout.PageSpec spec) {
         this.ctx = ctx;
         this.m = m;
@@ -63,6 +86,13 @@ final class Page {
         this.s = pl.scale;
     }
 
+    /**
+     * 쪽을 PDF에 추가하고 그림.
+     *
+     * @param pageInSheet 시트 안 쪽 순번 (0부터)
+     * @param pageNo      표시할 쪽 번호
+     * @param total       총 쪽 수
+     */
     void render(HeaderFooter hf, List<Drawings.Item> objects, Drawings drawings, int pageInSheet, int pageNo,
             int total) throws IOException {
         PDPage page = new PDPage(new PDRectangle(pl.paper.getWidth(), pl.paper.getHeight()));
@@ -93,6 +123,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 격자
 
+    /** 쪽 격자 만들기 (인쇄 제목 + 본문 행·열), 가운데 맞춤 반영, 셀 수 제한 검사 */
     private void buildGrid() throws ConversionLimitException {
         List<Integer> rl = new ArrayList<Integer>();
         List<Integer> cl = new ArrayList<Integer>();
@@ -176,11 +207,13 @@ final class Page {
         }
     }
 
+    /** 격자 칸의 최종 서식 (셀 서식 + 표 스타일 + 조건부 서식) */
     private CellLook look(int i, int j) {
         CellLook l = looks[i][j];
         return l == null ? m.look(rows[i], cols[j]) : l;
     }
 
+    /** 격자 칸의 표시 내용 */
     private CellValues.Content content(int i, int j) {
         if (contents[i][j] == null) {
             contents[i][j] = ctx.values.content(m.cell(rows[i], cols[j]));
@@ -193,6 +226,7 @@ final class Page {
         return left[bodyCol0] + (sheetX - m.colX(cols[bodyCol0])) * s;
     }
 
+    /** 시트 y(pt) → 쪽 y (본문 행 기준) */
     private float pageY(float sheetY) {
         return top[bodyRow0] + (sheetY - m.rowY(rows[bodyRow0])) * s;
     }
@@ -216,6 +250,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 채우기
 
+    /** 채우기: 셀(병합 영역은 한 번에) 배경, 무늬, 그라데이션, 색조, 데이터 막대 */
     private void fills(Canvas g) throws IOException {
         for (int i = 0; i < rows.length; i++) {
             if (height[i] <= 0) {
@@ -251,6 +286,7 @@ final class Page {
         }
     }
 
+    /** 무늬 채우기 (바탕색 위에 무늬 색으로 점·줄·격자를 작은 간격으로 그림) */
     private void pattern(Canvas g, CellLook l, float x, float y, float w, float h) throws IOException {
         Color bg = l.fill == null ? Color.WHITE : l.fill;
         Color fg = l.patternColor == null ? Color.BLACK : l.patternColor;
@@ -320,6 +356,7 @@ final class Page {
         g.restore();
     }
 
+    /** 데이터 막대 (셀 안 여백 2px, 그라데이션이면 오른쪽으로 갈수록 흐려짐, 음수·축 반영) */
     private void dataBar(Canvas g, CellLook.DataBar d, float x, float y, float w, float h) throws IOException {
         float mx = 2 * 0.75f * s;
         float my = 2 * 0.75f * s;
@@ -350,6 +387,7 @@ final class Page {
         }
     }
 
+    /** 눈금선 (채우기가 있는 셀의 경계·병합 영역 안은 그리지 않음) */
     private void gridlines(Canvas g) throws IOException {
         float lw = 0.25f;
         for (int i = 0; i <= rows.length; i++) {
@@ -383,6 +421,7 @@ final class Page {
         }
     }
 
+    /** 칸에 채우기가 있는지 (병합 영역이면 왼쪽 위 셀 기준) */
     private boolean filled(int i, int j) {
         CellLook l = looks[i][j];
         if (l == null) {
@@ -395,6 +434,7 @@ final class Page {
         return l.hasFill();
     }
 
+    /** 두 칸이 같은 병합 영역인지 */
     private boolean sameMerge(int i1, int j1, int i2, int j2) {
         CellRangeAddress a = m.mergedAt(rows[i1], cols[j1]);
         return a != null && a == m.mergedAt(rows[i2], cols[j2]);
@@ -402,6 +442,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 테두리
 
+    /** 테두리: 가로선·세로선을 경계마다 한 번만, 양쪽 셀의 선 중 굵은 선으로 (대각선 포함) */
     private void borders(Canvas g) throws IOException {
         // 가로선: i번째 행 위쪽 경계
         for (int i = 0; i <= rows.length; i++) {
@@ -473,6 +514,7 @@ final class Page {
         }
     }
 
+    /** 쪽 밖 위쪽 행의 아래 테두리 (쪽 첫 행 위 경계를 정할 때) */
     private CellLook.Line neighborRowBottom(int r, int c) {
         if (r == 0 || m.rowHeight(r - 1) <= 0) {
             return CellLook.NONE;
@@ -480,6 +522,7 @@ final class Page {
         return ctx.styles.base(cellStyle(r - 1, c)).bottom;
     }
 
+    /** 쪽 밖 왼쪽 열의 오른쪽 테두리 */
     private CellLook.Line neighborColRight(int r, int c) {
         if (c == 0 || m.colWidth(c - 1) <= 0) {
             return CellLook.NONE;
@@ -487,11 +530,13 @@ final class Page {
         return ctx.styles.base(cellStyle(r, c - 1)).right;
     }
 
+    /** 셀 서식 (셀이 없으면 null = 기본 서식) */
     private org.apache.poi.xssf.usermodel.XSSFCellStyle cellStyle(int r, int c) {
         XSSFCell cell = m.cell(r, c);
         return cell == null ? null : cell.getCellStyle();
     }
 
+    /** 테두리 선 하나 (모양별 굵기·점선 무늬, 이중선은 두 줄) */
     private void edge(Canvas g, float x1, float y1, float x2, float y2, CellLook.Line l) throws IOException {
         float w;
         float[] dash = null;
@@ -575,6 +620,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 글자
 
+    /** 글자: 칸마다 (병합 영역은 한 번만) 내용 그리기 */
     private void texts(Canvas g) throws IOException {
         java.util.Set<CellRangeAddress> drawnMerges = new java.util.HashSet<CellRangeAddress>();
         for (int i = 0; i < rows.length; i++) {
@@ -607,6 +653,7 @@ final class Page {
         }
     }
 
+    /** 병합 영역의 글자 (영역 전체를 배치 사각형으로) */
     private void mergedText(Canvas g, CellRangeAddress mr, int i, int j) throws IOException {
         XSSFCell cell = m.cell(mr.getFirstRow(), mr.getFirstColumn());
         CellValues.Content c = ctx.values.content(cell);
@@ -631,6 +678,10 @@ final class Page {
         drawContent(g, l, c, r[0], r[1], r[2], r[3], cx, cy, cw, ch);
     }
 
+    /**
+     * 셀 하나의 글자. 줄 바꿈 없는 텍스트가 셀보다 넓으면 맞춤 방향의 빈 이웃 셀까지 영역을 넓힘
+     * (왼쪽·일반 맞춤은 오른쪽으로, 오른쪽 맞춤은 왼쪽으로, 가운데는 양쪽으로). "선택 영역 가운데"는 이어진 칸 전체 기준.
+     */
     private void cellText(Canvas g, int i, int j, CellLook l, CellValues.Content c) throws IOException {
         float x = left[j];
         float y = top[i];
@@ -693,10 +744,12 @@ final class Page {
         drawContent(g, l, c, x, y, w, h, clipX, y, clipW, h);
     }
 
+    /** 두 격자 열이 같은 연속 구간인지 (인쇄 제목 열과 본문 열은 서로 넘치지 않음) */
     private boolean sameBlock(int j1, int j2) {
         return (j1 < bodyCol0) == (j2 < bodyCol0) && Math.abs(cols[j1] - cols[j2]) == Math.abs(j1 - j2);
     }
 
+    /** 넘친 글자가 들어갈 수 있는 빈 칸인지 */
     private boolean isEmpty(int i, int j) {
         if (m.mergedAt(rows[i], cols[j]) != null) {
             return false;
@@ -705,6 +758,7 @@ final class Page {
         return c.kind == CellValues.Kind.EMPTY;
     }
 
+    /** 실제 가로 맞춤 (일반 맞춤: 숫자·날짜 오른쪽, 논리값·오류 가운데, 텍스트 왼쪽) */
     private static HorizontalAlignment effectiveAlign(CellLook l, CellValues.Content c) {
         if (l.h != HorizontalAlignment.GENERAL) {
             return l.h;
@@ -740,10 +794,12 @@ final class Page {
         return HorizontalAlignment.LEFT;
     }
 
+    /** 들여쓰기 폭 (pt) */
     private float indent(CellLook l) {
         return l.indent * m.mdw * 1.286f * 0.75f * s;
     }
 
+    /** 내용 글자 폭 (pt, 배율 적용) */
     private float textWidth(CellValues.Content c, CellLook l) {
         float w = 0;
         for (CellValues.Run r : c.displayRuns(l.font)) {
@@ -947,6 +1003,7 @@ final class Page {
         }
     }
 
+    /** 조각들의 폭 합계 */
     private float runsWidth(List<CellValues.Run> runs, TextStyle font) {
         float w = 0;
         for (CellValues.Run r : runs) {
@@ -977,6 +1034,7 @@ final class Page {
         }
     }
 
+    /** 양쪽 맞춤 줄: 단어 사이 간격을 늘려 줄 폭을 채움 */
     private void drawJustified(Canvas g, TextLayout.Line ln, float x, float base, float width) throws IOException {
         List<String> words = new ArrayList<String>();
         List<TextLayout.Piece> owners = new ArrayList<TextLayout.Piece>();
@@ -1004,6 +1062,7 @@ final class Page {
         }
     }
 
+    /** 세로 맞춤에 따른 글자 묶음 위쪽 위치 */
     private float vAlignTop(VerticalAlignment v, float y, float h, float blockH) {
         float vp = VPAD * s;
         if (v == VerticalAlignment.TOP) {
@@ -1015,6 +1074,7 @@ final class Page {
         return y + h - vp - blockH;
     }
 
+    /** 회전한 글자 (각도 회전 또는 세로 쓰기 255: 한 글자씩 위에서 아래로) */
     private void rotated(Canvas g, CellLook l, TextStyle font, List<CellValues.Run> runs, float x, float y, float w,
             float h, HorizontalAlignment ha) throws IOException {
         String text = textOf(runs);
@@ -1062,6 +1122,7 @@ final class Page {
         g.restore();
     }
 
+    /** 조각들을 이은 문자열 */
     private static String textOf(List<CellValues.Run> runs) {
         StringBuilder sb = new StringBuilder();
         for (CellValues.Run r : runs) {
@@ -1072,6 +1133,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 행·열 머리글
 
+    /** 행·열 머리글 인쇄 (1, 2, 3 … / A, B, C …) */
     private void headings(Canvas g) throws IOException {
         TextStyle st = ctx.defaultFont.copy();
         st.color = Color.BLACK;
@@ -1106,6 +1168,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 개체
 
+    /** 쪽 범위와 겹치는 그림·도형·차트 그리기 (쪽 밖으로 나간 부분은 잘림) */
     private void objects(Canvas g, List<Drawings.Item> objects, Drawings drawings) throws IOException {
         if (objects.isEmpty()) {
             return;
@@ -1128,6 +1191,7 @@ final class Page {
 
     // ------------------------------------------------------------------ 하이퍼링크
 
+    /** 셀 하이퍼링크 → PDF 링크 주석 (http·https·mailto만, 쪽에 보이는 셀만) */
     private void links(PDPage page) {
         try {
             for (XSSFHyperlink link : m.sheet.getHyperlinkList()) {
@@ -1160,6 +1224,7 @@ final class Page {
         }
     }
 
+    /** 정수 목록 → 배열 */
     private static int[] toArray(List<Integer> l) {
         int[] a = new int[l.size()];
         for (int i = 0; i < a.length; i++) {
@@ -1168,10 +1233,12 @@ final class Page {
         return a;
     }
 
+    /** 격자 왼쪽 끝 (쪽 좌표) */
     float gridLeft() {
         return gridLeft;
     }
 
+    /** 격자 위쪽 끝 (쪽 좌표) */
     float gridTop() {
         return gridTop;
     }

@@ -27,10 +27,12 @@ import org.apache.poi.ss.usermodel.VerticalAlignment;
  */
 public class CellFormat {
 
+    /** 허용하는 색 문자열 (#RRGGBB 또는 RRGGBB) */
     private static final Pattern COLOR = Pattern.compile("#?[0-9A-Fa-f]{6}");
     /** 배경색 없음을 나타내는 내부 값 */
     static final String NO_FILL = "none";
 
+    // 아래 값들은 null이면 "지정 안 함" (셀의 기존 값 유지). XlsxEditor가 이 값을 읽어 셀 서식을 만듦
     // 글꼴
     String fontName;
     Double fontSize;
@@ -84,11 +86,13 @@ public class CellFormat {
         return this;
     }
 
+    /** 굵게 */
     public CellFormat bold(boolean value) {
         this.bold = value;
         return this;
     }
 
+    /** 기울임 */
     public CellFormat italic(boolean value) {
         this.italic = value;
         return this;
@@ -239,6 +243,7 @@ public class CellFormat {
         return border(BorderStyle.NONE);
     }
 
+    /** 테두리 한 변 지정 (i: 0 위, 1 아래, 2 왼쪽, 3 오른쪽) */
     private CellFormat side(int i, BorderStyle style, String color) {
         borders[i] = notNull(style, "테두리");
         borderColors[i] = color == null ? null : color(color);
@@ -335,6 +340,7 @@ public class CellFormat {
         return new byte[] { (byte) (v >> 16), (byte) (v >> 8), (byte) v };
     }
 
+    /** 색 문자열 검사·정규화 ("#RRGGBB" 대문자), 틀리면 IllegalArgumentException */
     static String color(String color) {
         if (color == null || !COLOR.matcher(color).matches()) {
             throw new IllegalArgumentException("색은 \"#RRGGBB\" 형식이어야 합니다: " + color);
@@ -342,6 +348,7 @@ public class CellFormat {
         return (color.startsWith("#") ? color : "#" + color).toUpperCase(Locale.ROOT);
     }
 
+    /** null 인자 거부 */
     private static <T> T notNull(T value, String what) {
         if (value == null) {
             throw new IllegalArgumentException(what + " 값이 없습니다.");

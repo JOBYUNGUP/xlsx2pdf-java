@@ -25,7 +25,6 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -100,13 +99,20 @@ public class XlsxSanitizer {
                 new String[] {"word/activex/", "customui/"},
                 new String[] {"word/embeddings/"});
 
+        /** 확장자 (메시지용) */
         final String ext;
+        /** 미디어 폴더 (예: ppt/media/, 그림이 아닌 소리·동영상은 pptx·docx에서 제거) */
         final String media;
+        /** 주 문서로 인정하는 내용 형식 (하나는 있어야 함) */
         final String[] mainTypes;
+        /** 들어 있으면 파일 전체를 거부하는 내용 형식 일부 문자열 (매크로, VBA, ActiveX …) */
         final String[] forbiddenTypes;
+        /** 들어 있으면 거부하는 항목 경로 */
         final String[] forbiddenPrefixes;
+        /** 거부하지 않고 조용히 제거하는 항목 경로 (포함된 개체 등, 보고서에 기록) */
         final String[] removablePrefixes;
 
+        /** 파일 종류별 검사 규칙 (확장자, 본문 뿌리 요소, 허용·금지 내용 형식, 금지·제거 경로) */
         Kind(String ext, String root, String[] mainTypes, String[] forbiddenTypes, String[] forbiddenPrefixes,
                 String[] removablePrefixes) {
             this.ext = ext;
@@ -117,22 +123,35 @@ public class XlsxSanitizer {
             this.removablePrefixes = removablePrefixes;
         }
     }
+    /** 그림 파일 확장자 (pptx·docx 미디어 폴더에서 이 밖의 파일(소리·동영상 등)은 제거) */
     private static final Set<String> IMAGE_EXTENSIONS = new HashSet<String>(Arrays.asList(
             "png", "jpg", "jpeg", "jfif", "gif", "bmp", "dib", "tif", "tiff", "emf", "wmf", "svg"));
+    /** 수식이 들어 있는 XML 요소 이름 (셀 수식, 조건부 서식·데이터 유효성 수식, 이름 정의) */
     private static final Set<String> FORMULA_ELEMENTS = new HashSet<String>(Arrays.asList(
             "f", "formula", "formula1", "formula2", "definedName"));
 
+    /**
+     * 외부에 접근하거나 프로그램을 실행할 수 있는 함수. 서버에서 계산하지 않더라도 결과 파일을 사용자가 Excel에서
+     * 열면 실행될 수 있으므로 거부합니다.
+     */
     private static final Pattern DANGEROUS_FUNCTION = Pattern.compile(
             "(?i)(?:^|[^A-Za-z0-9_.])(?:_xlfn\\.|_xlws\\.)?"
                     + "(WEBSERVICE|RTD|CALL|REGISTER\\.ID|IMAGE|DDE|EXEC)\\s*\\(");
+    /** 외부 통합 문서 참조 ([1]Sheet1!A1 형식) */
     private static final Pattern EXTERNAL_REFERENCE = Pattern.compile("\\[\\d+\\][^\\[\\](),;]*!");
+    /** XML 안의 외부 주소 (href/src/url에 http:, file:, \서버, // 등. data: 주소는 허용) */
     private static final Pattern EXTERNAL_URL_IN_MARKUP = Pattern.compile(
             "(?i)(?:href|src|url)\\s*[=(]\\s*[\"']?\\s*(?:(?!data:)[a-z][a-z0-9+.-]*:|\\\\\\\\|//)");
+    /** DTD·개체 선언 (XXE·billion laughs 공격 차단: 파서 설정과 별도로 한 번 더 검사) */
     private static final Pattern DTD = Pattern.compile("<!(?:DOCTYPE|ENTITY)", Pattern.CASE_INSENSITIVE);
 
+    /** 업로드 파일 크기 상한 */
     private final long maxFileBytes;
+    /** zip 안 항목 수 상한 */
     private final int maxEntries;
+    /** 항목 하나의 압축 해제 크기 상한 (zip bomb 방지) */
     private final long maxEntryBytes;
+    /** 모든 항목의 압축 해제 크기 합계 상한 */
     private final long maxTotalBytes;
 
     /**
@@ -143,6 +162,14 @@ public class XlsxSanitizer {
         this(20L << 20, 3000, 50L << 20, 150L << 20);
     }
 
+    /**
+     * 제한 값을 직접 지정합니다.
+     *
+     * @param maxFileBytes  업로드 파일 크기 상한 (바이트)
+     * @param maxEntries    zip 안 항목 수 상한
+     * @param maxEntryBytes 항목 하나의 압축 해제 크기 상한 (바이트)
+     * @param maxTotalBytes 압축 해제 크기 합계 상한 (바이트)
+     */
     public XlsxSanitizer(long maxFileBytes, int maxEntries, long maxEntryBytes, long maxTotalBytes) {
         this.maxFileBytes = maxFileBytes;
         this.maxEntries = maxEntries;
@@ -150,6 +177,7 @@ public class XlsxSanitizer {
         this.maxTotalBytes = maxTotalBytes;
     }
 
+    /** 업로드 파일 크기 상한 (바이트) */
     public long getMaxFileBytes() {
         return maxFileBytes;
     }
@@ -258,6 +286,7 @@ public class XlsxSanitizer {
         return report;
     }
 
+    /** 파일 이름의 확장자 (점 뒤, 없으면 빈 문자열) */
     private static String extension(String name) {
         int slash = name.lastIndexOf('/');
         int dot = name.lastIndexOf('.');
@@ -266,6 +295,7 @@ public class XlsxSanitizer {
 
     // ------------------------------------------------------------------ ZIP
 
+    /** zip 항목 목록 (항목 수 제한, 이름 검사, 대소문자만 다른 중복 이름 거부: 해석기마다 다른 항목을 읽는 공격 방지) */
     private List<ZipEntry> listEntries(ZipFile zip, Kind kind) throws XlsxSecurityException {
         List<ZipEntry> list = new ArrayList<ZipEntry>();
         Set<String> seen = new HashSet<String>();
@@ -287,6 +317,7 @@ public class XlsxSanitizer {
         return list;
     }
 
+    /** 항목 이름 검사: 절대 경로, 역슬래시, 드라이브 문자, "..", 너무 긴 이름 거부 (zip slip 방지) */
     private static void checkEntryName(String name) throws XlsxSecurityException {
         boolean bad = name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0
                 || name.indexOf(':') >= 0 || name.length() > 260;
@@ -305,6 +336,7 @@ public class XlsxSanitizer {
         }
     }
 
+    /** 파일이 zip 머리("PK\3\4")로 시작하는지 (암호화된 문서·옛 xls는 zip이 아님) */
     private static boolean startsWithZipSignature(Path file) throws IOException {
         byte[] sig = new byte[4];
         try (InputStream in = Files.newInputStream(file)) {
@@ -313,6 +345,7 @@ public class XlsxSanitizer {
         }
     }
 
+    /** 검사를 통과한 항목만 새 zip으로 씀 (고쳐 쓴 관계 파일은 새 내용으로) */
     private void write(ZipFile zip, List<ZipEntry> entries, Map<String, byte[]> rewritten, Path target)
             throws IOException {
         long[] total = {0};
@@ -332,10 +365,12 @@ public class XlsxSanitizer {
         }
     }
 
+    /** 압축 해제 크기를 세며 제한을 넘으면 예외를 던지는 입력 스트림 */
     private InputStream limited(ZipFile zip, ZipEntry e, long[] total) throws IOException {
         return new LimitedInputStream(zip.getInputStream(e), e.getName(), total);
     }
 
+    /** 항목 전체를 읽음 (크기 제한 적용) */
     private byte[] read(ZipFile zip, ZipEntry e, long[] total) throws IOException {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         try (InputStream in = limited(zip, e, total)) {
@@ -344,6 +379,7 @@ public class XlsxSanitizer {
         return buf.toByteArray();
     }
 
+    /** 항목을 끝까지 읽어 버림 (압축 해제 크기 검사만 목적) */
     private void drain(ZipFile zip, ZipEntry e, long[] total) throws IOException {
         byte[] b = new byte[16384];
         try (InputStream in = limited(zip, e, total)) {
@@ -353,6 +389,7 @@ public class XlsxSanitizer {
         }
     }
 
+    /** 스트림 복사 */
     private static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] b = new byte[16384];
         int n;
@@ -391,6 +428,7 @@ public class XlsxSanitizer {
             return n;
         }
 
+        /** 읽은 바이트를 항목별·전체 합계에 더하고 제한 검사 */
         private void add(int n) throws XlsxSecurityException {
             count += n;
             total[0] += n;
@@ -402,6 +440,10 @@ public class XlsxSanitizer {
 
     // ------------------------------------------------------------------ [Content_Types].xml
 
+    /**
+     * [Content_Types].xml 검사: 주 문서 형식이 맞는지(xlsx/pptx/docx), 매크로 사용 문서(xlsm·pptm·docm)·
+     * ActiveX·VBA 등 금지된 내용 형식이 있는지.
+     */
     private void checkContentTypes(ZipFile zip, Kind kind) throws IOException {
         ZipEntry ct = zip.getEntry("[Content_Types].xml");
         if (ct == null) {
@@ -471,6 +513,7 @@ public class XlsxSanitizer {
         return serialize(doc);
     }
 
+    /** 안전한 외부 하이퍼링크인지 (http·https·mailto만 허용: javascript:, file: 등은 거부) */
     static boolean isSafeHyperlink(String target) {
         String t = target.toLowerCase(Locale.ROOT);
         return t.startsWith("http://") || t.startsWith("https://") || t.startsWith("mailto:");
@@ -521,6 +564,7 @@ public class XlsxSanitizer {
 
     // ------------------------------------------------------------------ XML 내용 검사
 
+    /** XML 항목을 스트리밍으로 훑어 DTD·개체 참조를 거부하고 수식의 위험 함수·외부 참조를 검사 */
     private void scanXml(ZipFile zip, ZipEntry e, long[] total, Kind kind) throws IOException {
         XMLInputFactory f = XMLInputFactory.newInstance();
         f.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
@@ -570,6 +614,7 @@ public class XlsxSanitizer {
         return sb.toString();
     }
 
+    /** 수식 검사 (위험 함수, 외부 통합 문서 참조) */
     private static void checkFormula(String part, String formula) throws XlsxSecurityException {
         if (hasDangerousFunction(formula)) {
             throw new XlsxSecurityException(
@@ -590,12 +635,14 @@ public class XlsxSanitizer {
         return EXTERNAL_REFERENCE.matcher(stripStringLiterals(formula)).find();
     }
 
+    /** 수식의 문자열 상수를 빈 문자열로 바꿈 (따옴표 안 글자를 함수 이름으로 오인하지 않게) */
     private static String stripStringLiterals(String formula) {
         return formula.replaceAll("\"(?:[^\"]|\"\")*\"", "\"\"");
     }
 
     // ------------------------------------------------------------------ XML 유틸
 
+    /** 작은 XML(관계·내용 형식 파일)을 안전하게 DOM으로 읽음 (DTD 금지, 외부 개체 끔) */
     private static Document parseDom(byte[] data, String name, Kind kind) throws XlsxSecurityException {
         if (DTD.matcher(decode(data)).find()) {
             throw new XlsxSecurityException("DTD 선언이 포함된 파일은 변환할 수 없습니다. (" + name + ")");
@@ -603,7 +650,7 @@ public class XlsxSanitizer {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setNamespaceAware(true);
-            f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            f.setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             f.setFeature("http://xml.org/sax/features/external-general-entities", false);
             f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
@@ -619,11 +666,12 @@ public class XlsxSanitizer {
         }
     }
 
+    /** DOM → XML 바이트 (외부 DTD·스타일시트 접근 금지) */
     private static byte[] serialize(Document doc) throws IOException {
         try {
             TransformerFactory tf = TransformerFactory.newInstance();
-            tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+            tf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
+            tf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "");
             Transformer t = tf.newTransformer();
             t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             t.setOutputProperty(OutputKeys.STANDALONE, "yes");
@@ -635,6 +683,7 @@ public class XlsxSanitizer {
         }
     }
 
+    /** XML 바이트 → 문자열 (UTF-16 BOM이면 UTF-16, 아니면 UTF-8: DTD 검사용) */
     private static String decode(byte[] data) {
         if (data.length >= 2 && ((data[0] == (byte) 0xFE && data[1] == (byte) 0xFF)
                 || (data[0] == (byte) 0xFF && data[1] == (byte) 0xFE))) {
@@ -643,6 +692,7 @@ public class XlsxSanitizer {
         return new String(data, StandardCharsets.UTF_8);
     }
 
+    /** 보고서·메시지에 넣을 수 있게 긴 문자열을 줄임 */
     private static String abbreviate(String s) {
         return s.length() > 200 ? s.substring(0, 200) + "..." : s;
     }
@@ -653,14 +703,17 @@ public class XlsxSanitizer {
     public static final class Report {
         private final List<String> removed = new ArrayList<String>();
 
+        /** 제거한 항목 기록 */
         void add(String item) {
             removed.add(item);
         }
 
+        /** 제거한 항목이 없으면 true */
         public boolean isClean() {
             return removed.isEmpty();
         }
 
+        /** 제거한 항목 목록 (감사 로그용) */
         public List<String> getRemoved() {
             return Collections.unmodifiableList(removed);
         }

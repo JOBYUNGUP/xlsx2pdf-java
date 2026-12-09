@@ -78,6 +78,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         final Resources res;
         final List<PDAnnotationLink> links = new ArrayList<PDAnnotationLink>();
 
+        /** 쪽 하나의 출력 대상 (내용 스트림을 열어 둠) */
         Sink(PDDocument doc, PDPage page, DocFonts fonts, Resources res) throws IOException {
             this.doc = doc;
             this.page = page;
@@ -125,6 +126,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 채우기·선
 
+    /** 채우기 (단색, 그라데이션은 PDF 음영, 무늬·그 밖은 그림으로) */
     @Override
     protected void doFill(Shape shape) {
         if (clippedOut()) {
@@ -236,6 +238,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
                 new org.apache.pdfbox.pdmodel.graphics.color.PDPattern(null));
     }
 
+    /** 선 그리기 (굵기·끝 모양·이음·점선) */
     @Override
     protected void doStroke(Shape shape, BasicStroke s) {
         if (clippedOut()) {
@@ -273,6 +276,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         }
     }
 
+    /** 점선 무늬에 길이가 있는지 */
     private static boolean positive(float[] dash) {
         float sum = 0;
         for (float d : dash) {
@@ -284,6 +288,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return sum > 0;
     }
 
+    /** 그래픽 상태 저장 + 자르기 적용 (그리기 하나마다 begin/end로 감쌈) */
     private void begin() throws IOException {
         cs.saveGraphicsState();
         if (clip != null) {
@@ -305,6 +310,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return c.getAlpha() == 255 ? c : new Color(c.getRed(), c.getGreen(), c.getBlue());
     }
 
+    /** 투명도 (불투명이면 생략, 같은 값의 그래픽 상태는 재사용) */
     private void alpha(float fill, float strokeAlpha) throws IOException {
         if (fill >= 0.999f && strokeAlpha >= 0.999f) {
             return;
@@ -329,6 +335,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return writePath(s, null);
     }
 
+    /** 도형 경로를 PDF 좌표(y 뒤집기)로 씀. 그릴 것이 없으면 false */
     private boolean writePath(Shape s, AffineTransform at) throws IOException {
         if (!drawable(s, at)) {
             return false;   // 그릴 선분이 없는 경로는 쓰지 않음 (열린 경로가 남지 않게)
@@ -415,6 +422,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 그라데이션
 
+    /** PDF 음영(shading)으로 나타낼 수 있는 그라데이션인지 */
     private static boolean shadable(Paint p) {
         if (!(p instanceof LinearGradientPaint) && !(p instanceof RadialGradientPaint)) {
             return false;
@@ -437,6 +445,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return true;
     }
 
+    /** 그라데이션 → PDF 음영 (양 끝 정지점 보충, 두 색은 Type 2 함수, 여러 색은 이어 붙인 Type 3 함수) */
     private static PDShading shading(MultipleGradientPaint p) throws IOException {
         float[] fr = p.getFractions();
         Color[] cols = p.getColors();
@@ -516,6 +525,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return sh;
     }
 
+    /** 두 색 사이 선형 보간 함수 */
     private static PDFunctionType2 type2(Color a, Color b) {
         COSDictionary d = new COSDictionary();
         d.setInt(COSName.FUNCTION_TYPE, 2);
@@ -592,6 +602,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 그림
 
+    /** 그림 그리기 (변환 행렬 적용) */
     @Override
     protected void doImage(BufferedImage img, byte[] encoded, String contentType, int w, int h, AffineTransform at) {
         if (clippedOut() || w <= 0 || h <= 0) {
@@ -622,6 +633,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         cs.drawImage(x, 0, 0, 1, 1);
     }
 
+    /** PDF 그림 객체 (JPEG 원본은 그대로, 그 밖은 무손실. 같은 데이터는 SHA-256으로 찾아 재사용) */
     private PDImageXObject xobject(BufferedImage img, byte[] encoded, String contentType) throws IOException {
         Resources r = sink.res;
         if (encoded != null) {
@@ -679,6 +691,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return out;
     }
 
+    /** 데이터의 SHA-256 16진수 문자열 (그림 재사용 키) */
     static String digest(byte[] data) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -695,6 +708,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
 
     // ------------------------------------------------------------------ 글자
 
+    /** 글자 출력 (글자 단위 글꼴 대체, 인위적 굵게·기울임, 링크) */
     @Override
     protected void doText(TextPiece p) {
         if (clippedOut()) {
@@ -750,6 +764,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         }
     }
 
+    /** 칠의 대표 색 (그라데이션이면 첫 색) */
     private static Color representative(Paint p) {
         if (p instanceof MultipleGradientPaint) {
             return ((MultipleGradientPaint) p).getColors()[0];
@@ -760,6 +775,7 @@ final class PdfGraphics2D extends VectorGraphics2D {
         return Color.BLACK;
     }
 
+    /** 글자 영역에 링크 주석 추가 */
     private void link(TextPiece p) {
         Rectangle2D r = transform.createTransformedShape(
                 new Rectangle2D.Float(p.x, p.baseline - p.ascent, p.width, p.ascent + p.descent)).getBounds2D();

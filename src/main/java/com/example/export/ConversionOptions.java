@@ -10,6 +10,14 @@ import java.util.Locale;
 /**
  * XlsxToPdfConverter 설정. Spring XML에서 property로 설정할 수 있도록 JavaBean 형식으로 작성했습니다.
  * 변환기를 만든 뒤에 값을 바꾸면 안 됩니다 (변환기 생성 시점의 값으로 동작).
+  * <p>설정 묶음:
+  * <ul>
+  * <li>글꼴: 글꼴 폴더, 기본·대체 글꼴, 이름 바꿔 쓰기(서버에 없는 글꼴 → 폭이 같은 글꼴)</li>
+  * <li>표시: 지역(숫자·날짜 형식), 차트·도형·벡터 그림 출력 여부, 쪽 번호, 하이퍼링크, 문서 제목</li>
+  * <li>HTML: 최대 크기, 눈금선, 왕복용 데이터, 그림 배율</li>
+  * <li>자원 제한: 동시 변환 수, 시간, 쪽·셀·그림 수, 그림 크기, 업로드 검사기 — 외부 사용자 파일로부터
+  * 서버를 보호하는 값이므로 함부로 크게 하지 마세요</li>
+  * </ul>
  */
 public class ConversionOptions {
 
@@ -34,6 +42,7 @@ public class ConversionOptions {
         return m;
     }
 
+    /** 글꼴 이름 바꿔 쓰기 표 (원래 이름 → 대신 쓸 글꼴). 원래 글꼴이 서버에 없을 때만 사용 */
     public java.util.Map<String, String> getFontSubstitutes() {
         return fontSubstitutes;
     }
@@ -61,6 +70,7 @@ public class ConversionOptions {
     private long vectorImageTimeoutMillis = 10000;
     private XlsxSanitizer sanitizer = new XlsxSanitizer();
 
+    /** 운영체제별 기본 글꼴 폴더 */
     private static List<String> defaultFontDirectories() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("win")) {
@@ -110,6 +120,7 @@ public class ConversionOptions {
         this.locale = locale;
     }
 
+    /** 차트 출력 여부 (false면 차트 자리를 비워 둠). 기본 true */
     public boolean isRenderCharts() {
         return renderCharts;
     }
@@ -118,6 +129,7 @@ public class ConversionOptions {
         this.renderCharts = renderCharts;
     }
 
+    /** 도형·글상자 출력 여부. 기본 true */
     public boolean isRenderShapes() {
         return renderShapes;
     }
@@ -214,6 +226,7 @@ public class ConversionOptions {
         this.htmlImageScale = htmlImageScale;
     }
 
+    /** 동시에 실행할 수 있는 변환 수 (넘는 요청은 차례를 기다림: CPU·메모리 보호). 기본 2 */
     public int getMaxConcurrent() {
         return maxConcurrent;
     }
@@ -231,6 +244,7 @@ public class ConversionOptions {
         this.timeoutSeconds = timeoutSeconds;
     }
 
+    /** 출력 쪽 수 상한. 넘으면 ConversionLimitException. 기본 500 */
     public int getMaxPages() {
         return maxPages;
     }
@@ -257,6 +271,7 @@ public class ConversionOptions {
         this.maxImagePixels = maxImagePixels;
     }
 
+    /** 변환 1건에서 그릴 그림 수 상한 (넘는 그림은 생략하고 보고서에 기록). 기본 500 */
     public int getMaxImages() {
         return maxImages;
     }
@@ -265,6 +280,7 @@ public class ConversionOptions {
         this.maxImages = maxImages;
     }
 
+    /** EMF/WMF 그림 하나를 그리는 데 허용하는 시간(ms). 넘으면 그 그림은 생략. 기본 10초 */
     public long getVectorImageTimeoutMillis() {
         return vectorImageTimeoutMillis;
     }

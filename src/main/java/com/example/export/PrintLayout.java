@@ -13,40 +13,70 @@ import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTPageSetup;
 
-/** 인쇄 설정과 쪽 나누기 (Excel의 인쇄 영역, 배율, 자동 맞춤, 인쇄 제목, 수동 나누기, 쪽 순서) */
+/**
+ * 시트 하나의 인쇄 설정과 쪽 나누기 (Excel 페이지 설정 대화 상자의 내용).
+ * <p>처리하는 설정: 용지 크기·방향, 여백, 머리글/바닥글 여백, 가운데 맞춤, 눈금선·행/열 머리글 인쇄,
+ * 배율(10~400%) 또는 "n쪽에 맞춤", 인쇄 영역(여러 개 가능), 인쇄 제목(반복할 행·열), 수동 쪽 나누기,
+ * 쪽 순서(행 우선/열 우선), 시작 쪽 번호.
+ * <p>쪽 나누기는 Excel처럼 앞에서부터 쪽을 채워 나가며, 들어가지 않는 행·열에서 다음 쪽으로 넘깁니다.
+ * 크기는 {@link SheetModel}의 인쇄 기준 너비·높이를 쓰므로 Excel과 같은 위치에서 나뉩니다.
+ */
 final class PrintLayout {
 
     /** 쪽 하나에 들어갈 행·열 범위 */
     static final class PageSpec {
+        /** 행 범위 (r1~r2), 열 범위 (c1~c2) */
         int r1;
         int r2;
         int c1;
         int c2;
+        /** 이 쪽 위에 인쇄 제목 행을 반복해 그리는지 (제목 행 아래 영역의 쪽만) */
         boolean titleRows;
+        /** 이 쪽 왼쪽에 인쇄 제목 열을 반복해 그리는지 */
         boolean titleCols;
     }
 
+    /** 용지 크기 (가로 방향이면 너비·높이를 바꾼 값, pt) */
     final PDRectangle paper;
+    /** 여백 (pt, 엑셀은 인치로 저장) */
     final float marginLeft;
     final float marginRight;
     final float marginTop;
     final float marginBottom;
+    /** 용지 위쪽 끝 ~ 머리글 거리 (pt) */
     final float headerMargin;
+    /** 용지 아래쪽 끝 ~ 바닥글 거리 (pt) */
     final float footerMargin;
+    /** 인쇄 내용을 가로·세로 가운데 맞춤 */
     final boolean centerH;
     final boolean centerV;
+    /** 눈금선 인쇄 */
     final boolean gridlines;
+    /** 행·열 머리글(1, 2, … / A, B, …) 인쇄 */
     final boolean headings;
+    /** 인쇄 배율 (1 = 100%) */
     final float scale;
+    /** 인쇄 제목: 모든 쪽 위에 반복할 행 (없으면 null) */
     final CellRangeAddress titleRows;
+    /** 인쇄 제목: 모든 쪽 왼쪽에 반복할 열 (없으면 null) */
     final CellRangeAddress titleCols;
+    /** 쪽 목록 (인쇄 순서대로) */
     final List<PageSpec> pages = new ArrayList<PageSpec>();
+    /** 시작 쪽 번호 (지정하지 않았으면 -1) */
     final int firstPageNumber;
 
+    /** 시트 모델 (인쇄 기준 크기) */
     private final SheetModel m;
+    /** 수동 쪽 나누기: 이 행 다음에서 나눔 */
     private final Set<Integer> rowBreaks = new HashSet<Integer>();
+    /** 수동 쪽 나누기: 이 열 다음에서 나눔 */
     private final Set<Integer> colBreaks = new HashSet<Integer>();
 
+    /**
+     * @param areas         인쇄할 영역 ({@link #areas}로 구함)
+     * @param koreanDefault 용지 크기가 지정되지 않았을 때 A4 사용 (아니면 Letter, 엑셀 지역 기본값과 같음)
+     * @throws ConversionLimitException 여백이 너무 커서 내용을 배치할 수 없을 때
+     */
     PrintLayout(SheetModel m, List<CellRangeAddress> areas, boolean koreanDefault) throws ConversionLimitException {
         this.m = m;
         XSSFSheet s = m.sheet;
@@ -84,6 +114,7 @@ final class PrintLayout {
             throw new ConversionLimitException("인쇄 여백이 너무 커서 내용을 배치할 수 없습니다: " + s.getSheetName());
         }
 
+        // "n쪽에 맞춤"이면 배율을 찾고 수동 나누기는 무시 (Excel 동작), 아니면 지정 배율
         boolean fit = s.getFitToPage();
         float sc;
         if (fit) {
@@ -96,6 +127,7 @@ final class PrintLayout {
         }
         this.scale = sc;
 
+        // 쪽 순서: 행 우선(왼쪽→오른쪽 후 아래) 또는 열 우선(아래로 먼저, 엑셀 기본)
         boolean overThenDown = ps.getLeftToRight();
         for (CellRangeAddress a : areas) {
             List<int[]> rows = split(a.getFirstRow(), a.getLastRow(), availH / sc, true, !fit);
@@ -116,6 +148,7 @@ final class PrintLayout {
         }
     }
 
+    /** 행 범위·열 범위 하나로 쪽 추가 */
     private void add(int[] r, int[] c) {
         PageSpec p = new PageSpec();
         p.r1 = r[0];
@@ -127,6 +160,7 @@ final class PrintLayout {
         pages.add(p);
     }
 
+    /** 행 머리글 열의 너비 (5자리 행 번호가 들어갈 폭 + 여백) */
     float headingWidth() {
         return m.ctx.layout.width("10000", m.ctx.defaultFont, 1f) + 6;
     }
@@ -146,6 +180,7 @@ final class PrintLayout {
         return lo / 100f;
     }
 
+    /** 배율 sc에서 모든 영역이 가로 fw쪽·세로 fh쪽 안에 들어가는지 (0이면 그 방향 제한 없음) */
     private boolean fits(List<CellRangeAddress> areas, float availW, float availH, int fw, int fh, float sc) {
         for (CellRangeAddress a : areas) {
             if (fw > 0 && split(a.getFirstColumn(), a.getLastColumn(), availW / sc, false, false).size() > fw) {
@@ -211,6 +246,7 @@ final class PrintLayout {
         return visible.isEmpty() ? out : visible;
     }
 
+    /** 엑셀 용지 번호 → 용지 크기 (pt, 세로 방향). 모르는 번호는 A4 */
     static PDRectangle paper(int code) {
         switch (code) {
             case PrintSetup.LETTER_PAPERSIZE:
@@ -240,6 +276,10 @@ final class PrintLayout {
         }
     }
 
+    /**
+     * 인쇄 영역: 정의된 인쇄 영역(쉼표로 여러 개 가능)이 있으면 그것을, 없으면 사용 범위(값·서식·그림이 있는 범위).
+     * 빈 시트면 빈 목록.
+     */
     static List<CellRangeAddress> areas(SheetModel m, List<Drawings.Item> objects) {
         String pa = m.sheet.getWorkbook().getPrintArea(m.sheet.getWorkbook().getSheetIndex(m.sheet));
         List<CellRangeAddress> out = new ArrayList<CellRangeAddress>();
@@ -276,6 +316,7 @@ final class PrintLayout {
         return out;
     }
 
+    /** 인쇄 영역 문자열을 쉼표로 나눔 (작은따옴표로 감싼 시트 이름 안의 쉼표는 무시) */
     private static List<String> splitAreas(String pa) {
         List<String> out = new ArrayList<String>();
         StringBuilder sb = new StringBuilder();
@@ -295,6 +336,7 @@ final class PrintLayout {
         return out;
     }
 
+    /** 열 문자(A, AB, …) → 열 번호 (0부터) */
     private static int colIndex(String letters) {
         int c = 0;
         for (char ch : letters.toUpperCase().toCharArray()) {
@@ -303,6 +345,7 @@ final class PrintLayout {
         return c - 1;
     }
 
+    /** a부터 b까지 정수 목록 */
     static List<Integer> range(int a, int b) {
         Integer[] arr = new Integer[Math.max(0, b - a + 1)];
         for (int i = 0; i < arr.length; i++) {

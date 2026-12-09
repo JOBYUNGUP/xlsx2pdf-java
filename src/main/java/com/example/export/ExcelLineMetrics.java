@@ -94,9 +94,11 @@ final class ExcelLineMetrics {
                 "070707070809090a0a0a0f0f0f101111121111121313141515171818191b1b1c1d1d1e1f1f2022222326262726262728282a2b2b2d2e2e2f30303132323334343637373839393a3c3c3d3e3e4041414244444546464748484a4b4b4c4d4d4e50505152525354545657575859595a5c5c5d5e5e5f6060626363646565666868696a6a6b6c6c6d6f6f70717172737375");
     }
 
+    /** 정적 표만 가진 클래스 */
     private ExcelLineMetrics() {
     }
 
+    /** 이름 여러 개(한글·영문)에 같은 표 등록. bold가 null이면 굵게도 보통과 같은 값 */
     private static void put(String[] names, String regular, String bold) {
         String[] v = {regular, bold == null ? regular : bold};
         for (String n : names) {
@@ -184,6 +186,7 @@ final class ExcelLineMetrics {
                 new int[] {72, 75, 82, 88, 91, 96, 99, 103, 108, 116, 119, 124, 128, 135, 142, 146, 151, 154, 162, 166, 169, 193, 212, 252, 292, 374, 496, 746});
     }
 
+    /** 인쇄 기본 행 높이 표 등록 (크기 배열과 600dpi 픽셀 배열은 길이가 같아야 함) */
     private static void putPrint(String[] names, float[] sizes, int[] px) {
         float[] v = new float[px.length];
         for (int i = 0; i < px.length; i++) {
@@ -214,6 +217,7 @@ final class ExcelLineMetrics {
         return Math.round(p[s.length - 1] * sizePt / s[s.length - 1]);
     }
 
+    /** 줄 간격 표가 있는 글꼴인지 (없으면 Calibri 값으로 대신함) */
     static boolean known(String family) {
         return family != null && TABLE.containsKey(FontRegistry.key(family));
     }
@@ -242,10 +246,12 @@ final class ExcelLineMetrics {
         return px;
     }
 
+    /** 줄 간격 (pt) = px × 0.75 */
     static float pitchPt(String family, float sizePt, boolean bold, boolean hasHangul) {
         return pitchPx(family, sizePt, bold, hasHangul) * 0.75f;
     }
 
+    /** 표에서 줄 간격(px) 읽기: 16진수 문자열의 (크기×2 − 2)번째 두 글자 */
     private static int lookup(String family, float sizePt, boolean bold) {
         String[] v = family == null ? null : TABLE.get(FontRegistry.key(family));
         if (v == null) {

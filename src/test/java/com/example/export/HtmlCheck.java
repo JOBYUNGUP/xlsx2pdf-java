@@ -44,6 +44,7 @@ final class HtmlCheck {
         dir.mkdirs();
     }
 
+    /** 왕복 확인 대상과 거부되어야 하는 샘플로 HTML 변환 전체 확인 */
     static HtmlCheck run(List<File> roundTrip, List<File> security, XlsxToPdfConverter converter, File outDir)
             throws Exception {
         HtmlCheck c = new HtmlCheck(converter, outDir);
@@ -69,6 +70,7 @@ final class HtmlCheck {
 
     // ---------------------------------------------------------------- xlsx → HTML → xlsx
 
+    /** xlsx → HTML → xlsx 왕복 후 값·형식·쪽 수가 원본과 같은지 */
     private void roundTrip(File xlsx) {
         String name = xlsx.getName().replaceAll("\\.xlsx$", "");
         File html = new File(dir, name + ".html");
@@ -136,6 +138,7 @@ final class HtmlCheck {
         return diffs;
     }
 
+    /** 비교용 셀 요약 (종류, 값, 표시 형식) */
     private static String describe(XSSFCell c) {
         if (c == null) {
             return "";
@@ -167,6 +170,7 @@ final class HtmlCheck {
 
     // ---------------------------------------------------------------- 일반 HTML
 
+    /** 일반 HTML 표(병합, 머리글, CSS)를 xlsx로 바꿔 확인 */
     private void generalTable() {
         String html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>"
                 + ".t td,.t th{border:1px solid #333} .n{text-align:right} th{background:#DDEBF7}</style></head><body>"
@@ -208,6 +212,7 @@ final class HtmlCheck {
 
     // ---------------------------------------------------------------- 위험한 HTML
 
+    /** 위험한 HTML: 깊은 중첩은 제한, XXE 조각·위험 수식·외부 참조·위험 링크·외부 그림은 무시되는지 */
     private void hostile() {
         StringBuilder deep = new StringBuilder();
         for (int i = 0; i < 3000; i++) {
@@ -265,6 +270,7 @@ final class HtmlCheck {
 
     // ---------------------------------------------------------------- 보안 샘플 (xlsx → HTML)
 
+    /** 거부되어야 하는 xlsx가 HTML 변환에서도 거부되는지 */
     private void blocked(File xlsx) {
         File html = new File(dir, xlsx.getName() + ".html");
         try {

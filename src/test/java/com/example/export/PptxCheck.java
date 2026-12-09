@@ -68,6 +68,7 @@ final class PptxCheck {
         return failures;
     }
 
+    /** 샘플 pptx를 PDF·HTML로 변환해 확인하고 결과를 돌려줌 */
     static PptxCheck run(File[] samples, XlsxToPdfConverter converter, File outDir) throws Exception {
         PptxCheck c = new PptxCheck(converter, outDir);
         File gen = new File(c.dir, "generated");

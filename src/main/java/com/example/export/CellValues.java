@@ -20,9 +20,15 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 /**
  * 셀 값 → 표시 문자열.
  * 수식은 Excel이 저장한 계산값을 사용하고, 계산값이 없는 경우(프로그램으로 만든 파일)에만 POI로 계산합니다.
+  * <p>표시 문자열은 셀의 표시 형식(예: "#,##0", "yyyy-mm-dd", "0.00%")으로 {@link NumFmt}가 만들고,
+  * 형식에 들어 있는 색([빨강]), 채움 문자(*x: 남는 폭을 그 글자로 채움), 여백(_x: 글자 x의 폭만큼 빈칸)
+  * 정보도 함께 돌려줍니다. 서식 있는 텍스트(셀 안에서 글꼴이 바뀌는 글자)는 조각({@link Run}) 여러 개가 됩니다.
+  * <p>수식 계산 결과는 셀마다 한 번만 계산해 캐시합니다. 계산할 수 없는 수식(외부 참조, 지원하지 않는 함수,
+  * 너무 깊은 재귀)은 빈 값으로 두고 보고서에 경고합니다.
  */
 final class CellValues {
 
+    /** 값 종류 */
     enum Kind { EMPTY, TEXT, NUMBER, BOOLEAN, ERROR }
 
     /** 표시할 내용 */
@@ -30,9 +36,13 @@ final class CellValues {
         Kind kind = Kind.EMPTY;
         /** 글자 묶음 (서식 있는 텍스트는 여러 개) */
         final List<Run> runs = new ArrayList<Run>();
+        /** 숫자 값 (kind가 NUMBER일 때) */
         double number;
+        /** "일반" 형식으로 표시됨 (일반 형식 숫자는 칸이 좁으면 자릿수를 줄여 표시하므로 그리는 쪽에서 구분) */
         boolean general;
+        /** 표시 형식 문자열 */
         String format;
+        /** 표시 형식 번호 (0 = 일반, 1~163 내장 형식) */
         int formatIndex;
         /** 표시 형식의 [빨강] 등 색 */
         Color formatColor;
@@ -44,6 +54,7 @@ final class CellValues {
         /** 셀 전체를 #으로 표시 (음수 날짜 등) */
         boolean hashes;
 
+        /** 모든 조각을 이은 문자열 */
         String text() {
             StringBuilder sb = new StringBuilder();
             for (Run r : runs) {
@@ -78,6 +89,7 @@ final class CellValues {
             return slice(t, Math.min(fillAt, t.length()), t.length(), font);
         }
 
+        /** text()의 [from, to) 구간을 조각으로 (여백 _x 자리는 숨김 글자 조각으로 바꿔 폭만 차지하게) */
         private List<Run> slice(String t, int from, int to, TextStyle font) {
             List<Run> out = new ArrayList<Run>();
             int start = from;
@@ -100,6 +112,7 @@ final class CellValues {
         }
     }
 
+    /** 같은 서식의 글자 조각 */
     static final class Run {
         final String text;
         final TextStyle style; // null이면 셀 글꼴
@@ -118,6 +131,7 @@ final class CellValues {
     private final boolean korean;
     private final ConversionReport report;
 
+    /** @param locale 표시 형식의 지역 기준 (한국어면 내장 날짜 형식 등이 한국어 Excel과 같게) */
     CellValues(XSSFWorkbook wb, Locale locale, Colors colors, ConversionReport report) {
         this.wb = wb;
         this.locale = locale;
@@ -133,6 +147,10 @@ final class CellValues {
         return evaluator;
     }
 
+    /**
+     * 셀의 표시 내용. 수식은 저장된 계산값을 먼저 쓰고, 없을 때만 직접 계산.
+     * 숫자는 표시 형식을 적용하고, 문자열은 서식 있는 텍스트 조각과 텍스트 형식("@" 구역)의 색을 반영.
+     */
     Content content(XSSFCell cell) {
         Content c = new Content();
         if (cell == null) {
@@ -205,6 +223,7 @@ final class CellValues {
 
     private final java.util.Map<XSSFCell, CellValue> evaluated = new java.util.IdentityHashMap<XSSFCell, CellValue>();
 
+    /** 수식 계산 (셀마다 한 번만) */
     private CellValue evaluate(XSSFCell cell) {
         if (evaluated.containsKey(cell)) {
             return evaluated.get(cell);
@@ -214,6 +233,7 @@ final class CellValues {
         return v;
     }
 
+    /** POI로 수식 계산 (실패하거나 재귀가 너무 깊으면 null + 경고) */
     private CellValue evaluate0(XSSFCell cell) {
         try {
             return evaluator.evaluate(cell);
@@ -223,6 +243,7 @@ final class CellValues {
         }
     }
 
+    /** 계산 결과 → 표시 내용 */
     private Content fromEvaluated(Content c, CellValue v, XSSFCell cell) {
         if (v == null) {
             return c;
@@ -248,6 +269,7 @@ final class CellValues {
         }
     }
 
+    /** 숫자 → 표시 형식 적용 */
     private Content number(Content c, double value) {
         c.kind = Kind.NUMBER;
         c.number = value;
@@ -255,6 +277,7 @@ final class CellValues {
         return c;
     }
 
+    /** 표시 형식 결과(글자, 색, 채움 문자, 여백)를 내용에 반영 */
     private void apply(Content c, NumFmt.Result r) {
         c.runs.clear();
         c.runs.add(new Run(r.text, null));
@@ -303,6 +326,7 @@ final class CellValues {
         c.runs.add(new Run(s == null ? "" : s, null));
     }
 
+    /** 서식 있는 텍스트 → 조각들 (조각마다 글꼴 서식, 서식이 없는 조각은 셀 글꼴) */
     private void richText(Content c, org.apache.poi.ss.usermodel.RichTextString rts) {
         XSSFRichTextString r = (XSSFRichTextString) rts;
         String s = r.getString();
@@ -383,6 +407,7 @@ final class CellValues {
         }
     }
 
+    /** 엑셀 색 번호 → 기본 팔레트 색 (표시 형식의 [색n]) */
     private Color indexed(int idx) {
         try {
             org.apache.poi.hssf.util.HSSFColor c = org.apache.poi.hssf.util.HSSFColor.getIndexHash().get(idx);
@@ -438,6 +463,7 @@ final class CellValues {
         return (v < 0 ? "-" : "") + g;
     }
 
+    /** 오류 코드 → 표시 글자 (#DIV/0!, #N/A …) */
     static String errorText(byte code) {
         try {
             return FormulaError.forInt(code).getString();
@@ -450,6 +476,7 @@ final class CellValues {
         return c.kind == Kind.NUMBER && NumFmt.isDate(c.format);
     }
 
+    /** 출력할 값이 있는 셀인지 (빈 셀·빈 문자열은 false: 사용 범위 계산용) */
     static boolean hasValue(Cell cell) {
         if (cell == null) {
             return false;

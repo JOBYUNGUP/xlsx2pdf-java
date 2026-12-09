@@ -43,6 +43,7 @@ final class HtmlSheetWriter {
 
     private static final float PAD = Page.PAD;        // 1.5pt = 2px
     private static final float VPAD = 0.75f;
+    /** 경계 조각 표시: GRID 눈금선을 그림, CLEAR 아무것도 그리지 않음 (채우기가 있는 칸) */
     private static final Object GRID = new Object();
     private static final Object CLEAR = new Object();
 
@@ -52,7 +53,9 @@ final class HtmlSheetWriter {
     private final Html.Classes fontClasses;
     private final Html.Classes iconClasses;
     private final IconSource icons;
+    /** 왕복 변환용 data 속성(원래 값·형식·열 너비 등)을 함께 씀 */
     private final boolean roundTrip;
+    /** 통합 문서 기본 글꼴 (셀 글꼴이 이와 같으면 CSS를 생략) */
     private final TextStyle base;
     private final Color baseColor;
     private final float baseLineRatio;
@@ -64,9 +67,16 @@ final class HtmlSheetWriter {
     private float[] top;
     private CellLook[][] looks;
     private CellValues.Content[][] contents;
+    /** 다른 셀의 rowspan/colspan에 덮여 td를 쓰지 않는 칸 */
     private boolean[][] covered;
     private final Map<Long, int[]> spans = new HashMap<Long, int[]>();   // (i,j) → {rowspan, colspan, 원래 첫 행, 원래 첫 열}
 
+    /**
+     * @param cellClasses 셀 서식 CSS 클래스 모음 (문서 전체가 공유)
+     * @param fontClasses 글꼴 조각 CSS 클래스 모음
+     * @param icons       조건부 서식 아이콘 그림 공급자
+     * @param roundTrip   왕복용 data 속성 출력 여부
+     */
     HtmlSheetWriter(Context ctx, SheetModel m, Html.Classes cellClasses, Html.Classes fontClasses,
             Html.Classes iconClasses, IconSource icons, boolean roundTrip) {
         this.ctx = ctx;
@@ -140,12 +150,14 @@ final class HtmlSheetWriter {
         return new float[] {widthPx, heightPx};
     }
 
+    /** pt → px (96dpi) */
     private static float px(float pt) {
         return pt / 0.75f;
     }
 
     // ================================================================== 격자
 
+    /** 보이는 행·열로 격자를 만들고 병합 영역을 rowspan/colspan으로 바꿈 (셀 수 제한 검사) */
     private void buildGrid(CellRangeAddress used) throws ConversionLimitException {
         List<Integer> rl = new ArrayList<Integer>();
         for (int r = used.getFirstRow(); r <= used.getLastRow(); r++) {
@@ -231,10 +243,12 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** (격자 행, 열) → 맵 키 */
     private static long key(int i, int j) {
         return ((long) i << 20) | j;
     }
 
+    /** &lt;colgroup&gt;: 열 너비 (같은 너비가 이어지면 span으로 묶음) */
     private void writeCols(StringBuilder sb) {
         int k = cols.length;
         int j = 0;
@@ -274,10 +288,12 @@ final class HtmlSheetWriter {
         return null;
     }
 
+    /** null을 허용하는 문자열 비교 */
     private static boolean eq(String a, String b) {
         return a == null ? b == null : a.equals(b);
     }
 
+    /** 칸의 표시 내용 (캐시) */
     private CellValues.Content content(int i, int j) {
         if (contents[i][j] == null) {
             contents[i][j] = ctx.values.content(m.cell(rows[i], cols[j]));
@@ -287,6 +303,7 @@ final class HtmlSheetWriter {
 
     // ================================================================== 셀
 
+    /** td 하나: 병합 범위, 서식 클래스, 경계선, 왕복용 값, 내용 */
     private void cell(StringBuilder sb, int i, int j) {
         int[] span = spans.get(key(i, j));
         int rs = span == null ? 1 : span[0];
@@ -347,6 +364,7 @@ final class HtmlSheetWriter {
         sb.append('>').append(body).append("</td>");
     }
 
+    /** 선언 끝의 ';' 제거 */
     private static String trimDecl(StringBuilder d) {
         int len = d.length();
         return len > 0 && d.charAt(len - 1) == ';' ? d.substring(0, len - 1) : d.toString();
@@ -421,6 +439,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 셀에 저장된 논리값 (수식이면 계산값, 아니면 null) */
     private static Boolean storedBoolean(XSSFCell cell) {
         try {
             CellType t = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
@@ -430,6 +449,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 셀에 저장된 오류 값 문자열 */
     private static String storedError(XSSFCell cell) {
         try {
             CellType t = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
@@ -439,6 +459,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 셀에 저장된 문자열 */
     private static String storedText(XSSFCell cell) {
         try {
             CellType t = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
@@ -517,6 +538,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 격자 행 i 아래 경계의 칸별 조각 (위아래 셀의 선 중 굵은 쪽, 없으면 눈금선/없음) */
     private List<Object> segmentsBottom(int i, int j1, int j2, int lastRow) {
         List<Object> out = new ArrayList<Object>();
         for (int j = j1; j <= j2; j++) {
@@ -528,6 +550,7 @@ final class HtmlSheetWriter {
         return out;
     }
 
+    /** 격자 열 j 오른쪽 경계의 칸별 조각 */
     private List<Object> segmentsRight(int i1, int i2, int j, int lastCol) {
         List<Object> out = new ArrayList<Object>();
         for (int i = i1; i <= i2; i++) {
@@ -539,6 +562,7 @@ final class HtmlSheetWriter {
         return out;
     }
 
+    /** 표 맨 위 경계 조각 */
     private List<Object> segmentsTop(int j1, int j2) {
         List<Object> out = new ArrayList<Object>();
         for (int j = j1; j <= j2; j++) {
@@ -548,6 +572,7 @@ final class HtmlSheetWriter {
         return out;
     }
 
+    /** 표 맨 왼쪽 경계 조각 */
     private List<Object> segmentsLeft(int i1, int i2) {
         List<Object> out = new ArrayList<Object>();
         for (int i = i1; i <= i2; i++) {
@@ -574,6 +599,7 @@ final class HtmlSheetWriter {
         return best != null ? best : grid ? GRID : CLEAR;
     }
 
+    /** 칸에 채우기가 있는지 (병합 영역은 왼쪽 위 셀 기준) */
     private boolean filled(int i, int j) {
         CellRangeAddress mr = m.mergedAt(rows[i], cols[j]);
         CellLook l = mr == null ? looks[i][j] : m.look(mr.getFirstRow(), mr.getFirstColumn());
@@ -599,6 +625,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 테두리 선 → CSS border 값 (엑셀 선 모양을 가장 가까운 CSS 굵기·모양으로) */
     static String css(CellLook.Line l) {
         String c = Html.color(l.color);
         switch (l.style) {
@@ -627,6 +654,12 @@ final class HtmlSheetWriter {
 
     // ================================================================== 내용
 
+    /**
+     * 셀 내용과 서식 선언 만들기: 표시 형식, 맞춤, 줄 바꿈, 넘침, 축소 맞춤, 회전, 글꼴 조각, 아이콘, 데이터 막대.
+     * PDF(Page)와 같은 규칙으로 계산해 화면 모양을 맞춤.
+     *
+     * @param overflow [0]에 글자가 이웃 칸으로 넘치는지 돌려줌 (td에 overflow:visible 클래스 xv를 붙임)
+     */
     private void cellBody(StringBuilder body, StringBuilder decl, StringBuilder style, CellLook l, CellValues.Content c0,
             XSSFCell cell, int i, int j, int rs, int cs, boolean[] overflow) {
         CellValues.Content c = c0;
@@ -962,6 +995,7 @@ final class HtmlSheetWriter {
         body.append(inner);
     }
 
+    /** 회전한 글자: 셀 크기의 상자 안에 CSS transform으로 회전 (세로 쓰기 255는 한 줄에 한 글자씩) */
     private void rotatedHtml(StringBuilder body, CellLook l, TextStyle font, List<CellValues.Run> runs, XSSFCell cell,
             float w, float h, HorizontalAlignment ha) {
         String text = textOf(runs).replace("\r", "").replace("\n", "");
@@ -1027,12 +1061,14 @@ final class HtmlSheetWriter {
         return h - VPAD - blockH;
     }
 
+    /** 글자 하나짜리 조각 목록 */
     private static List<CellValues.Run> single(String s) {
         List<CellValues.Run> l = new ArrayList<CellValues.Run>();
         l.add(new CellValues.Run(s, null));
         return l;
     }
 
+    /** 넘친 글자가 들어갈 수 있는 빈 칸인지 */
     private boolean isEmpty(int i, int j) {
         if (covered[i][j] || spans.containsKey(key(i, j)) || m.mergedAt(rows[i], cols[j]) != null) {
             return false;
@@ -1040,6 +1076,7 @@ final class HtmlSheetWriter {
         return content(i, j).kind == CellValues.Kind.EMPTY;
     }
 
+    /** 실제 가로 맞춤 (일반 맞춤: 숫자 오른쪽, 논리값·오류 가운데, 텍스트 왼쪽) */
     static HorizontalAlignment effectiveAlign(CellLook l, CellValues.Content c) {
         if (l.h != HorizontalAlignment.GENERAL) {
             return l.h;
@@ -1055,6 +1092,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 조각들의 글자 폭 (pt) */
     private float textWidth(List<CellValues.Run> runs, TextStyle font) {
         float w = 0;
         for (CellValues.Run r : runs) {
@@ -1064,6 +1102,7 @@ final class HtmlSheetWriter {
         return w;
     }
 
+    /** 조각 중 가장 큰 줄 높이 (pt) */
     private float maxLineHeight(List<CellValues.Run> runs, TextStyle font) {
         boolean cjk = TextLayout.hasCjk(runs);
         float h = ctx.layout.cellLineHeight(font, cjk);
@@ -1075,6 +1114,7 @@ final class HtmlSheetWriter {
         return h;
     }
 
+    /** 조각들을 이은 문자열 */
     private static String textOf(List<CellValues.Run> runs) {
         StringBuilder sb = new StringBuilder();
         for (CellValues.Run r : runs) {
@@ -1110,6 +1150,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** 셀 하이퍼링크로 감싸기 (안전한 주소만: http·https·mailto, 새 창 + noopener) */
     private String link(XSSFCell cell, String inner) {
         if (cell == null || !ctx.options.isHyperlinks()) {
             return inner;
@@ -1162,6 +1203,7 @@ final class HtmlSheetWriter {
         }
     }
 
+    /** text-decoration 값 (밑줄, 취소선) */
     private static String decoration(TextStyle s) {
         StringBuilder sb = new StringBuilder();
         if (s.underline != 0) {
@@ -1179,6 +1221,7 @@ final class HtmlSheetWriter {
         return sb.toString();
     }
 
+    /** 채우기 CSS (단색, 선형 그라데이션, 무늬는 반복 그라데이션 무늬 또는 섞은 색, 왕복용 무늬 정보) */
     private void fillDecl(StringBuilder d, CellLook l) {
         if (l.gradientEnd != null && l.fill != null) {
             d.append("background:linear-gradient(").append(Html.num(90 + l.gradientAngle)).append("deg,")
@@ -1262,6 +1305,7 @@ final class HtmlSheetWriter {
         return sb.append(b).toString();
     }
 
+    /** 데이터 막대 → 배경 그라데이션 CSS */
     private static void dataBar(StringBuilder style, CellLook.DataBar d, float w, float h) {
         float mx = 2 * 0.75f;
         float my = 2 * 0.75f;
@@ -1281,6 +1325,7 @@ final class HtmlSheetWriter {
                 .append(';');
     }
 
+    /** 정수 목록 → 배열 */
     private static int[] toArray(List<Integer> l) {
         int[] a = new int[l.size()];
         for (int i = 0; i < a.length; i++) {

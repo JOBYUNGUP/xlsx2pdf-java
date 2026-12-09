@@ -31,12 +31,15 @@ import org.apache.poi.openxml4j.opc.PackagePart;
  */
 public class DocxConverter {
 
+    /** 글꼴 목록·설정·동시 실행 제한을 가진 엑셀 변환기 (공유 가능) */
     private final XlsxToPdfConverter engine;
 
+    /** 기본 설정으로 생성 (서버 글꼴 폴더를 검색하므로 시간이 걸림: 한 번만 만들어 재사용) */
     public DocxConverter() throws IOException {
         this(new ConversionOptions());
     }
 
+    /** 지정한 설정으로 생성 */
     public DocxConverter(ConversionOptions options) throws IOException {
         this(new XlsxToPdfConverter(options));
     }
@@ -184,6 +187,7 @@ public class DocxConverter {
         }
     }
 
+    /** 검사를 마친 docx → PDF (DocxReader로 읽고 DocxLayout으로 쪽 배치, DocxPaint로 쪽마다 그림) */
     private void renderPdf(Path docx, OutputStream out, ConversionReport report) throws IOException {
         try (final PDDocument doc = new PDDocument()) {
             final DocFonts fonts = engine.newDocFonts(doc, report);
@@ -219,6 +223,7 @@ public class DocxConverter {
         }
     }
 
+    /** 검사를 마친 docx → HTML (배치는 PDF와 같고, 쪽마다 SVG 하나) */
     private void renderHtml(Path docx, OutputStream out, ConversionReport report) throws IOException {
         // 글자 폭 계산(배치·차트)에만 쓰는 PDF 문서
         try (PDDocument doc = new PDDocument()) {

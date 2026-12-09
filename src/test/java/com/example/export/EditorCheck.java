@@ -46,6 +46,7 @@ final class EditorCheck {
         return failures;
     }
 
+    /** 편집 → 저장 → 다시 읽기 확인과 거부되어야 하는 입력 확인 */
     private void check(File basicXlsx, File outDir, XlsxToPdfConverter converter) throws Exception {
         File xlsx = new File(outDir, "edited.xlsx");
         File pdf = new File(outDir, "edited.pdf");

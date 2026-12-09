@@ -86,6 +86,7 @@ final class DocxReader {
         return null;
     }
 
+    /** 관계 대상 부분 (외부 관계·없는 부분이면 null: 외부 연결은 절대 따라가지 않음) */
     private static PackagePart target(OPCPackage pkg, PackagePart from, PackageRelationship r) {
         if (r == null || r.getTargetMode() == TargetMode.EXTERNAL) {
             return null;
@@ -99,6 +100,7 @@ final class DocxReader {
         }
     }
 
+    /** 관계 종류(끝부분 일치)로 찾은 첫 대상 부분 */
     private PackagePart related(PackagePart from, String typeSuffix) {
         try {
             for (PackageRelationship r : from.getRelationships()) {
@@ -115,6 +117,7 @@ final class DocxReader {
         return null;
     }
 
+    /** 관계 ID(r:id, r:embed)로 찾은 대상 부분 */
     private PackagePart byId(PackagePart from, String id) {
         if (from == null || id == null) {
             return null;
@@ -169,6 +172,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 문서
 
+    /** 본문(document.xml)부터 스타일·번호·테마·설정·각주·미주·구역까지 읽어 모델을 만듦 */
     DocxModel read(PackagePart main) throws IOException {
         model = new DocxModel();
         Document settingsDoc = parseQuiet(related(main, REL_SETTINGS));
@@ -228,6 +232,7 @@ final class DocxReader {
         }
     }
 
+    /** settings.xml: 기본 탭 간격, 짝수·홀수 머리글, 각주·미주 번호 형식, 호환 모드 */
     private void readSettings(Element s) {
         if (s == null) {
             return;
@@ -265,6 +270,7 @@ final class DocxReader {
         }
     }
 
+    /** 각주·미주 부분 읽기 (번호 → 블록, 구분선 등 normal이 아닌 항목은 제외) */
     private void notes(PackagePart part, Map<Integer, List<DocxModel.Block>> out, String tag) throws IOException {
         Document d = parse(part);
         Story st = new Story(part);
@@ -301,6 +307,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 구역
 
+    /** w:sectPr → 구역 (용지, 여백, 단, 머리글·바닥글, 쪽 번호, 문서 격자, 쪽 테두리) */
     private DocxModel.Section section(Element sp, PackagePart part) throws IOException {
         DocxModel.Section s = new DocxModel.Section();
         if (sp == null) {
@@ -392,6 +399,7 @@ final class DocxReader {
         return s;
     }
 
+    /** 머리글·바닥글 참조 → 해당 부분의 블록 (종류: default, first, even) */
     private void headerFooter(Element ref, PackagePart part, Map<String, List<DocxModel.Block>> out)
             throws IOException {
         String type = DocxXml.attr(ref, "type");
@@ -428,6 +436,7 @@ final class DocxReader {
         DocxModel.Field field;
     }
 
+    /** 요소 안의 블록(문단·표)들 (깊이 제한) */
     List<DocxModel.Block> blocks(Element container, Story st, DocxStyles.TableText tt, int depth)
             throws IOException {
         List<DocxModel.Block> out = new ArrayList<DocxModel.Block>();
@@ -439,6 +448,7 @@ final class DocxReader {
         return out;
     }
 
+    /** 블록 모으기: 문단, 표, 내용 컨트롤(sdt)·customXml·삽입 표시 안쪽, mc:AlternateContent 대체 내용 */
     private void collect(Element container, Story st, DocxStyles.TableText tt, int depth, List<DocxModel.Block> out)
             throws IOException {
         for (Element e : DocxXml.children(container)) {
@@ -504,6 +514,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 문단
 
+    /** 문단 하나 (스타일 상속을 합친 문단·글자 속성, 번호, 줄 안 요소) */
     private DocxModel.Para paragraph(Element p, Story st, DocxStyles.TableText tt, int depth) throws IOException {
         count();
         DocxModel.Para para = new DocxModel.Para();
@@ -560,6 +571,7 @@ final class DocxReader {
         return para;
     }
 
+    /** 문단 안 요소: 글자 조각, 링크, 단순 필드, 내용 컨트롤, 수식(글자만), 삽입 표시 등 */
     private void inlines(Element parent, DocxModel.Para para, DocxProps.RunProps runBase, String href, Story st,
             int depth) throws IOException {
         for (Element e : DocxXml.children(parent)) {
@@ -619,6 +631,7 @@ final class DocxReader {
         add(para, text(rp, sb.toString()));
     }
 
+    /** 수식 안의 모든 글자 요소 (m:t) */
     private static List<Element> allMathText(Element e) {
         List<Element> out = new ArrayList<Element>();
         Deque<Element> stack = new ArrayDeque<Element>();
@@ -650,6 +663,7 @@ final class DocxReader {
         para.items.add(in);
     }
 
+    /** w:fldSimple: 쪽 번호·전체 쪽 수 등은 배치 때 채우고, 그 밖은 저장된 결과 글자를 씀 */
     private void simpleField(Element e, DocxModel.Para para, DocxProps.RunProps runBase, String href, Story st,
             int depth) throws IOException {
         String instr = DocxXml.attr(e, "instr");
@@ -688,6 +702,7 @@ final class DocxReader {
         return null;
     }
 
+    /** 필드 명령의 \* 형식 스위치 값 (예: ROMAN, Arabic) */
     private static String format(String instr) {
         int i = instr.indexOf("\\*");
         if (i < 0) {
@@ -701,6 +716,7 @@ final class DocxReader {
         return rest.substring(0, sp);
     }
 
+    /** HYPERLINK 필드 → 링크 주소 (안전한 주소만, 문서 안 책갈피·링크 끔 설정이면 null) */
     private String fieldHref(String instr) {
         if (instr == null || !options.isHyperlinks()) {
             return null;
@@ -740,6 +756,7 @@ final class DocxReader {
         return null;
     }
 
+    /** 글자 조각 w:r (조각 속성을 합친 뒤 안의 요소 처리) */
     private void run(Element r, DocxModel.Para para, DocxProps.RunProps runBase, String href, Story st, int depth)
             throws IOException {
         Element rPr = DocxXml.child(r, "w", "rPr");
@@ -750,6 +767,7 @@ final class DocxReader {
         runChildren(r, para, rp, st, depth);
     }
 
+    /** 조각 안 요소: 글자, 탭, 줄·쪽·단 나누기, 기호, 그림, 필드 문자, 각주 참조 … */
     private void runChildren(Element r, DocxModel.Para para, DocxProps.RunProps rp, Story st, int depth)
             throws IOException {
         for (Element c : DocxXml.children(r)) {
@@ -879,6 +897,7 @@ final class DocxReader {
         }
     }
 
+    /** 복합 필드(begin → instrText → separate → 결과 → end) 상태 처리 */
     private void fieldChar(Element c, DocxModel.Para para, DocxProps.RunProps rp, Story st)
             throws ConversionLimitException {
         String type = DocxXml.attr(c, "fldCharType");
@@ -938,6 +957,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 표
 
+    /** 표 (격자 열 너비, 표 스타일 조건부 서식, 셀 병합, 행 속성) */
     private DocxModel.Table table(Element tbl, Story st, int depth) throws IOException {
         count();
         DocxModel.Table t = new DocxModel.Table();
@@ -1176,6 +1196,7 @@ final class DocxReader {
         return on ? val | bit : val & ~bit;
     }
 
+    /** w:trPr: 행 높이·규칙, 머리글 행 반복, 쪽 나눔 금지, 앞뒤 빈 격자 열 */
     private static void rowProps(DocxModel.Row row, Element trPr) {
         if (trPr == null) {
             return;
@@ -1269,6 +1290,7 @@ final class DocxReader {
         return x != null ? x : DocxXml.child(e, "w", b);
     }
 
+    /** 표의 행들 (내용 컨트롤 등에 싸인 행 포함) */
     private static void rowsOf(Element e, List<Element> out, int depth) {
         if (depth > 4) {
             return;
@@ -1284,6 +1306,7 @@ final class DocxReader {
         }
     }
 
+    /** 행의 셀들 (내용 컨트롤 등에 싸인 셀 포함) */
     private static void cellsOf(Element e, List<Element> out, int depth) {
         if (depth > 4) {
             return;
@@ -1301,6 +1324,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 그림 (DrawingML)
 
+    /** w:drawing: 줄 안(inline) 또는 떠 있는(anchor) 개체 */
     private void drawingElement(Element drawing, DocxModel.Para para, DocxProps.RunProps rp, Story st, int depth)
             throws IOException {
         for (Element c : DocxXml.children(drawing)) {
@@ -1342,6 +1366,7 @@ final class DocxReader {
         }
     }
 
+    /** a:graphicData → 그림, 도형, 그룹, 차트 */
     private DocxModel.Drawing graphic(Element gd, float w, float h, Story st, int depth) throws IOException {
         if (gd == null) {
             return null;
@@ -1384,6 +1409,7 @@ final class DocxReader {
         return null;
     }
 
+    /** 떠 있는 개체 배치 속성 (글 뒤, 텍스트 배치, 위치 기준·맞춤·간격, z 순서) */
     private void anchorProps(DocxModel.Drawing d, Element a) {
         d.behind = "1".equals(a.getAttribute("behindDoc")) || "true".equals(a.getAttribute("behindDoc"));
         d.distT = DocxXml.emuPt(a.getAttribute("distT"), 0);
@@ -1448,6 +1474,7 @@ final class DocxReader {
         }
     }
 
+    /** 그림 개체 (blip 관계 → 그림 데이터, 자르기·회전) */
     private DocxModel.Drawing picture(Element pic, Story st) throws IOException {
         Element blipFill = DocxXml.child(pic, "pic", "blipFill");
         Element blip = DocxXml.child(blipFill, "a", "blip");
@@ -1502,6 +1529,7 @@ final class DocxReader {
         d.flipV = "1".equals(xfrm.getAttribute("flipV"));
     }
 
+    /** Word 도형 wps:wsp (모양, 채우기, 선, 글상자 내용) */
     private DocxModel.Drawing shape(Element wsp, Story st, int depth) throws IOException {
         DocxModel.Drawing d = new DocxModel.Drawing();
         DocxModel.Shape s = new DocxModel.Shape();
@@ -1596,6 +1624,7 @@ final class DocxReader {
         return v == null || v.isEmpty() ? null : v;
     }
 
+    /** 그룹 wpg:wgp (자식 좌표를 그룹 좌표계에서 pt로 환산) */
     private DocxModel.Drawing group(Element g, float w, float h, Story st, int depth, boolean top)
             throws IOException {
         if (depth > MAX_DEPTH) {
@@ -1659,6 +1688,7 @@ final class DocxReader {
         return d.children.isEmpty() ? null : d;
     }
 
+    /** a:xfrm → {x, y, 폭, 높이} (EMU) */
     private static float[] rect(Element xfrm) {
         if (xfrm == null) {
             return null;
@@ -1679,6 +1709,7 @@ final class DocxReader {
         return sb.toString();
     }
 
+    /** 요소를 XML 문자열로 (깊이 30, 20만 자 제한) */
     private static void dmlXml(Element e, StringBuilder sb, int depth) {
         if (depth > 30 || sb.length() > 200000) {
             return;
@@ -1711,6 +1742,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 그림 (VML)
 
+    /** 옛 VML 개체 w:pict (그림·사각형·글상자 일부만) */
     private void vml(Element pict, DocxModel.Para para, DocxProps.RunProps rp, Story st, int depth)
             throws IOException {
         for (Element c : DocxXml.children(pict)) {
@@ -1752,6 +1784,7 @@ final class DocxReader {
         }
     }
 
+    /** VML 도형 하나 (CSS style 속성으로 크기·위치) */
     private DocxModel.Drawing vmlShape(Element v, Story st, int depth) throws IOException {
         Map<String, String> css = DocxXml.css(v.getAttribute("style"));
         float w = clamp(DocxXml.cssLength(css.get("width"), 0), 0, 5000);
@@ -1817,6 +1850,7 @@ final class DocxReader {
         return d;
     }
 
+    /** VML 위치 (mso-position-* CSS) */
     private void vmlAnchor(DocxModel.Drawing d, Element v, Map<String, String> css) {
         String hr = css.get("mso-position-horizontal-relative");
         String vr = css.get("mso-position-vertical-relative");
@@ -1859,6 +1893,7 @@ final class DocxReader {
         d.distB = DocxXml.cssLength(css.get("mso-wrap-distance-bottom"), 0);
     }
 
+    /** VML 색 (#RGB·#RRGGBB, 색 이름, 공백 뒤 덧붙은 부분은 무시) */
     private static Color vmlColor(String s, Color def) {
         String t = s.trim();
         int sp = t.indexOf(' ');
@@ -1900,6 +1935,7 @@ final class DocxReader {
 
     // ------------------------------------------------------------------ 그림 자료
 
+    /** 관계 ID → 그림 (같은 부분은 한 번만 읽음) */
     private DocxModel.Image image(PackagePart from, String relId) {
         PackagePart p = byId(from, relId);
         if (p == null) {
@@ -1919,6 +1955,7 @@ final class DocxReader {
         return img;
     }
 
+    /** 그림 데이터 읽기: 개수·크기 제한, 지원 형식 확인, EMF/WMF 설정 (넘거나 못 읽으면 생략 + 경고) */
     private DocxModel.Image loadImage(PackagePart p) throws IOException {
         if (++imageCount > options.getMaxImages()) {
             warnOnce("그림 수가 제한(" + options.getMaxImages() + "개)을 넘어 나머지 그림은 생략함");

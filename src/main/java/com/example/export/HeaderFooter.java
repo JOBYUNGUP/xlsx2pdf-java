@@ -11,22 +11,38 @@ import java.util.Locale;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
 
-/** 머리글/바닥글: &P &N &D &T &F &A, 글꼴(&"이름,스타일"), 크기(&nn), &B &I &U &E &S &X &Y &K */
+/**
+ * 시트 머리글/바닥글 그리기.
+ * <p>엑셀은 머리글을 "&amp;L왼쪽&amp;C가운데&amp;R오른쪽" 같은 코드 문자열로 저장합니다. 지원하는 코드:
+ * <ul>
+ * <li>&amp;P 쪽 번호(&amp;P+1처럼 더하기·빼기 가능), &amp;N 총 쪽 수, &amp;D 날짜, &amp;T 시간, &amp;F 파일 이름(설정의 문서 제목을 씀), &amp;Z 파일 경로(서버 정보라 출력하지 않음),
+ * &amp;A 시트 이름</li>
+ * <li>&amp;"글꼴,스타일" 글꼴, &amp;nn 크기(pt), &amp;B 굵게, &amp;I 기울임, &amp;U 밑줄, &amp;E 이중 밑줄, &amp;S 취소선 (켜기/끄기 전환),
+ * &amp;X 위첨자, &amp;Y 아래첨자, &amp;Krrggbb 색, &amp;&amp; 글자 &amp;</li>
+ * </ul>
+ * 첫 쪽 다르게, 홀수/짝수 쪽 다르게, 문서 배율 따라가기(scaleWithDoc), 여백에 맞춤(alignWithMargins) 설정을 반영합니다.
+ * 그림 코드(&amp;G)는 지원하지 않습니다.
+ */
 final class HeaderFooter {
 
     private final Context ctx;
+    /** 홀수 쪽(기본) 머리글, 짝수 쪽 머리글, 첫 쪽 머리글 (없으면 null) */
     private final String odd;
     private final String even;
     private final String first;
+    /** 바닥글 (홀수/짝수/첫 쪽) */
     private final String oddF;
     private final String evenF;
     private final String firstF;
     private final boolean differentFirst;
     private final boolean differentOddEven;
+    /** 머리글 글자도 인쇄 배율에 맞춰 줄임 (기본 true) */
     private final boolean scaleWithDoc;
+    /** 머리글 좌우 끝을 쪽 여백에 맞춤 (false면 용지 끝에서 0.3인치) */
     private final boolean alignWithMargins;
     private final String sheetName;
 
+    /** 시트의 머리글/바닥글 설정 읽기 */
     HeaderFooter(Context ctx, XSSFSheet sheet) {
         this.ctx = ctx;
         this.sheetName = sheet.getSheetName();
@@ -49,6 +65,13 @@ final class HeaderFooter {
         alignWithMargins = !hf.isSetAlignWithMargins() || hf.getAlignWithMargins();
     }
 
+    /**
+     * 한 쪽의 머리글·바닥글 그리기.
+     *
+     * @param pageInSheet 시트 안에서 몇 번째 쪽인지 (0부터, "첫 쪽 다르게" 판단)
+     * @param pageNumber  표시할 쪽 번호 (&amp;P, 홀짝 판단)
+     * @param totalPages  총 쪽 수 (&amp;N)
+     */
     void draw(Canvas g, PrintLayout pl, int pageInSheet, int pageNumber, int totalPages) throws IOException {
         String h = odd;
         String f = oddF;
@@ -70,6 +93,10 @@ final class HeaderFooter {
         }
     }
 
+    /**
+     * 머리글 또는 바닥글 하나를 왼쪽·가운데·오른쪽 세 부분으로 나눠 그림.
+     * 머리글은 y에서 아래로, 바닥글은 y에서 위로 줄을 쌓음.
+     */
     private void section(Canvas g, String text, float left, float right, float y, boolean header, float scale,
             int page, int total) throws IOException {
         String[] parts = {"", "", ""};
@@ -281,6 +308,7 @@ final class HeaderFooter {
         return ctx.options.getLocale().getLanguage().equals("ko") ? "yyyy-MM-dd" : "M/d/yyyy";
     }
 
+    /** &amp;P 뒤의 "+n"/"-n" 값 (없으면 0) */
     private static int offset(String s, int i) {
         if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) {
             int j = i + 1;
@@ -295,6 +323,7 @@ final class HeaderFooter {
         return 0;
     }
 
+    /** "+n"/"-n" 다음 위치 (없으면 i 그대로) */
     private static int skipOffset(String s, int i) {
         if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) {
             int j = i + 1;
@@ -308,6 +337,7 @@ final class HeaderFooter {
         return i;
     }
 
+    /** 모아 둔 글자를 현재 서식의 조각으로 줄에 추가 */
     private static void flush(List<CellValues.Run> line, StringBuilder sb, TextStyle st) {
         if (sb.length() > 0) {
             line.add(new CellValues.Run(sb.toString(), st));

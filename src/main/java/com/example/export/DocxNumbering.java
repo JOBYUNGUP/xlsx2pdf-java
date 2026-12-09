@@ -41,6 +41,7 @@ final class DocxNumbering {
     /** startOverride 를 이미 적용한 번호 id */
     private final Set<String> overridden = new HashSet<String>();
 
+    /** numbering.xml 읽기 (추상 번호 정의, 번호 인스턴스와 수준 재정의) */
     DocxNumbering(Document xml, DocxStyles styles) {
         this.styles = styles;
         if (xml == null) {
@@ -135,6 +136,7 @@ final class DocxNumbering {
         return L;
     }
 
+    /** 수준 하나의 설정 (시작 번호, 번호 형식, 번호 문자열 lvlText, 맞춤, 들여쓰기, 글꼴) */
     private static void read(Level L, Element lvl) {
         if (lvl == null) {
             return;
@@ -336,6 +338,7 @@ final class DocxNumbering {
     private static final String KOREAN_DIGIT = "영일이삼사오육칠팔구";
     private static final String HANJA_DIGIT = "〇一二三四五六七八九";
 
+    /** 번호 → 번호 형식(decimal, upperRoman, ganada, chosung …)의 글자 */
     static String format(int n, String fmt) {
         if (fmt == null) {
             return Integer.toString(n);
@@ -407,6 +410,7 @@ final class DocxNumbering {
         }
     }
 
+    /** 글자 집합을 돌아가며 (가, 나, … 다 쓰면 같은 글자를 겹쳐 씀: 가가, 나나 … 최대 5번) */
     private static String cycle(int n, String set) {
         if (n <= 0) {
             return Integer.toString(n);
@@ -421,6 +425,7 @@ final class DocxNumbering {
         return sb.toString();
     }
 
+    /** 로마 숫자 (소문자, 1~3999) */
     private static String roman(int n) {
         if (n <= 0 || n >= 4000) {
             return Integer.toString(n);
@@ -458,6 +463,7 @@ final class DocxNumbering {
         return n + suf;
     }
 
+    /** 숫자를 전각 숫자로 */
     private static String fullWidth(String s) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
@@ -467,6 +473,7 @@ final class DocxNumbering {
         return sb.toString();
     }
 
+    /** 각 자리 숫자를 다른 숫자 글자 집합으로 (한자 숫자 등) */
     private static String digits(int n, String set) {
         String d = Integer.toString(Math.abs(n));
         StringBuilder sb = new StringBuilder();
@@ -476,6 +483,7 @@ final class DocxNumbering {
         return sb.toString();
     }
 
+    /** 한자어 수 읽기 (일, 이 … 십, 백, 천) */
     private static String sinoKorean(int n, String ones, String ten, String hundred, String thousand) {
         if (n <= 0 || n >= 10000) {
             return Integer.toString(n);
@@ -500,6 +508,7 @@ final class DocxNumbering {
         return sb.toString();
     }
 
+    /** 고유어 수 (하나, 둘 … 아흔아홉) */
     private static String koreanCounting(int n) {
         String[] ones = {"", "하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉"};
         String[] tens = {"", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"};

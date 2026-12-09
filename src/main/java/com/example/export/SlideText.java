@@ -116,6 +116,7 @@ final class SlideText {
         return total(paras) + ins.top + ins.bottom;
     }
 
+    /** 모든 문단의 높이 합계 (단락 앞뒤 간격 포함, 첫 문단 앞 간격 제외: 세로 맞춤 계산용) */
     private static double total(List<Para> paras) {
         double total = 0;
         for (int i = 0; i < paras.size(); i++) {
@@ -290,6 +291,7 @@ final class SlideText {
         return r instanceof CTTextBodyProperties ? (CTTextBodyProperties) r : null;
     }
 
+    /** 줄 하나 그리기 (upright: 세로 쓰기에서 동아시아 글자를 세움) */
     private static void drawLayout(Graphics2D g, TextLayout tl, AttributedCharacterIterator it, double x, double y,
             boolean upright, boolean allUpright) {
         if (!upright) {
@@ -337,6 +339,7 @@ final class SlideText {
         }
     }
 
+    /** 글자 그리기 (벡터 출력이면 글자 그대로 내보내 검색·선택 가능) */
     private static void drawPlain(Graphics2D g, TextLayout tl, AttributedCharacterIterator it, double x, double y) {
         if (g instanceof VectorGraphics2D) {
             ((VectorGraphics2D) g).drawTextLayout(tl, it, (float) x, (float) y);
@@ -345,6 +348,7 @@ final class SlideText {
         }
     }
 
+    /** 줄 안 i번째 글자의 x 위치 */
     private static double caret(TextLayout tl, int i) {
         int n = tl.getCharacterCount();
         if (i <= 0) {
@@ -367,6 +371,7 @@ final class SlideText {
         double base;
     }
 
+    /** 문단 하나: 글자·서식, 배치된 줄들, 간격, 글머리 기호 */
     private static final class Para {
         AttributedString str;
         String text;
@@ -378,6 +383,7 @@ final class SlideText {
         double bulletX;
     }
 
+    /** 도형의 모든 문단 배치 (자동 번호 카운터는 수준별로 이어 셈) */
     private List<Para> layout(Graphics2D g, TextShape<?, ?> s, double width, boolean wrap) {
         List<Para> out = new ArrayList<Para>();
         int[] counter = new int[10];
@@ -484,6 +490,7 @@ final class SlideText {
         return maxSize(p.str, l.start, Math.max(l.start + 1, l.end), p.text.length());
     }
 
+    /** 문단을 줄로 나눔 (첫 줄·나머지 줄 들여쓰기, 오른쪽 여백, 맞춤, 줄 간격) */
     private void breakLines(Para p, double width, double firstX, double restX, double marR, boolean wrap,
             TextAlign align, double spacing) {
         String text = p.text;
@@ -541,6 +548,7 @@ final class SlideText {
         }
     }
 
+    /** 배치된 줄 추가 (맞춤에 따른 x 위치, 줄 높이·기준선 계산) */
     private void add(Para p, TextLayout tl, int start, int end, double startX, double avail, TextAlign align,
             double spacing) {
         Line l = new Line();
@@ -572,6 +580,7 @@ final class SlideText {
         p.lines.add(l);
     }
 
+    /** [a, b) 구간의 가장 큰 글자 크기 (빈 문단이면 첫 글자 서식 크기) */
     private static float maxSize(AttributedString str, int a, int b, int len) {
         if (len == 0) {
             AttributedCharacterIterator it = str.getIterator();
@@ -629,6 +638,7 @@ final class SlideText {
         return r;
     }
 
+    /** AWT 글꼴 (캐시) */
     private Font font(String family, boolean bold, boolean italic) {
         String key = family + (bold ? "|b" : "") + (italic ? "|i" : "");
         Font f = awt.get(key);
@@ -641,6 +651,7 @@ final class SlideText {
 
     // ================================================================== 글자 속성
 
+    /** 문단 → 서식 있는 문자열 (글꼴, 크기, 색, 굵게·기울임·밑줄·취소선, 위/아래 첨자, 링크 색) */
     private AttributedString text(Graphics2D g, TextShape<?, ?> s, TextParagraph<?, ?, ?> tp, StringBuilder sb,
             Paint link) {
         List<Object[]> attrs = new ArrayList<Object[]>();
@@ -796,6 +807,7 @@ final class SlideText {
         }
     }
 
+    /** 빈 문단의 글자 크기 (문단 끝 서식 endParaRPr, 자동 맞춤 축소 반영) */
     private static double endSize(TextShape<?, ?> s, TextParagraph<?, ?, ?> tp) {
         if (tp instanceof XSLFTextParagraph) {
             try {
@@ -856,6 +868,7 @@ final class SlideText {
         }
     }
 
+    /** 조각 글자 (슬라이드 번호 필드는 실제 번호, 대문자 표시 반영) */
     private static String runText(Graphics2D g, TextRun r, TextParagraph<?, ?, ?> tp) {
         String t;
         if (r.getFieldType() == TextRun.FieldType.SLIDE_NUMBER) {
@@ -888,6 +901,7 @@ final class SlideText {
         PaintStyle color;
     }
 
+    /** 문단의 글머리 기호 설정 (글자·번호·색·크기·글꼴) */
     private static Bullet bulletOf(TextParagraph<?, ?, ?> tp) {
         try {
             Bullet b = new Bullet();
@@ -942,6 +956,7 @@ final class SlideText {
         }
     }
 
+    /** 글머리 기호 그리기 (첫 줄 기준선에 맞춤) */
     private void bullet(Graphics2D g, TextShape<?, ?> s, Para p, Bullet bs, String bu) {
         AttributedCharacterIterator first = p.str.getIterator();
         first.first();
@@ -1096,6 +1111,7 @@ final class SlideText {
         private int[] bounds = new int[] {0};
         private int idx;
 
+        /** 줄 바꿈 가능 위치를 미리 모두 계산 */
         @Override
         public void setText(CharacterIterator t) {
             text = t;
@@ -1178,6 +1194,7 @@ final class SlideText {
             return bounds[--idx];
         }
 
+        /** offset 다음 경계 */
         @Override
         public int following(int offset) {
             for (int i = 0; i < bounds.length; i++) {
@@ -1190,6 +1207,7 @@ final class SlideText {
             return DONE;
         }
 
+        /** offset 이전 경계 */
         @Override
         public int preceding(int offset) {
             for (int i = bounds.length - 1; i >= 0; i--) {
@@ -1202,6 +1220,7 @@ final class SlideText {
             return DONE;
         }
 
+        /** offset이 경계인지 */
         @Override
         public boolean isBoundary(int offset) {
             for (int b : bounds) {

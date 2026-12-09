@@ -57,6 +57,7 @@ final class HtmlCellText {
         return text(segments(HtmlDom.parseFragment(html), null));
     }
 
+    /** 조각들을 이은 글자 */
     static String text(List<Segment> segs) {
         StringBuilder sb = new StringBuilder();
         for (Segment s : segs) {
@@ -87,6 +88,7 @@ final class HtmlCellText {
         return nonEmpty;
     }
 
+    /** 글자 꺼내기 진행 상태 */
     private static final class State {
         final List<Segment> out = new ArrayList<Segment>();
         boolean pendingBreak;
@@ -95,6 +97,7 @@ final class HtmlCellText {
         boolean any;
     }
 
+    /** 요소 트리를 순서대로 돌며 글자·줄바꿈을 모음 (숨긴 요소·script·style은 건너뜀) */
     private static void walk(HtmlDom.Node n, HtmlDom.Node cell, Css css, State st, boolean preserve,
             boolean newlines) {
         for (HtmlDom.Node c : n.children) {
@@ -131,6 +134,7 @@ final class HtmlCellText {
         }
     }
 
+    /** 글자 노드 내보내기 (preserve면 공백 그대로, 아니면 연속 공백을 하나로) */
     private static void emit(State st, HtmlDom.Node el, String text, boolean preserve, boolean newlines) {
         if (text.isEmpty()) {
             return;
@@ -179,6 +183,7 @@ final class HtmlCellText {
         add(st, el, s);
     }
 
+    /** 앞쪽 공백 제거 */
     private static String trimLeadingSpaces(String s) {
         int i = 0;
         while (i < s.length() && s.charAt(i) == ' ') {
@@ -187,6 +192,7 @@ final class HtmlCellText {
         return s.substring(i);
     }
 
+    /** br: 줄바꿈 내보내기 (줄 끝 공백 제거) */
     private static void emitBreak(State st, HtmlDom.Node el) {
         flushBreak(st, el);
         trimTrailingSpace(st);
@@ -195,6 +201,7 @@ final class HtmlCellText {
         st.any = true;
     }
 
+    /** 미뤄 둔 블록 줄바꿈을 내보냄 (앞에 글자가 있을 때만: 셀 맨 앞에는 줄바꿈을 붙이지 않음) */
     private static void flushBreak(State st, HtmlDom.Node el) {
         if (st.pendingBreak) {
             st.pendingBreak = false;
@@ -206,6 +213,7 @@ final class HtmlCellText {
         }
     }
 
+    /** 지금까지 낸 글자의 끝 공백·탭 제거 */
     private static void trimTrailingSpace(State st) {
         for (int i = st.out.size() - 1; i >= 0; i--) {
             Segment s = st.out.get(i);
@@ -222,6 +230,7 @@ final class HtmlCellText {
         }
     }
 
+    /** 조각 추가 (같은 요소의 글자면 앞 조각에 이어 붙임) */
     private static void add(State st, HtmlDom.Node el, String text) {
         if (text.isEmpty()) {
             return;
@@ -256,6 +265,7 @@ final class HtmlCellText {
         }
     }
 
+    /** 앞쪽 공백·탭 제거 */
     private static String trimStart(String s) {
         int i = 0;
         while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) {
@@ -264,6 +274,7 @@ final class HtmlCellText {
         return s.substring(i);
     }
 
+    /** 끝 공백·탭·줄바꿈 제거 */
     private static String trimEnd(String s) {
         int e = s.length();
         while (e > 0 && (s.charAt(e - 1) == ' ' || s.charAt(e - 1) == '\t' || s.charAt(e - 1) == '\n')) {
@@ -281,6 +292,7 @@ final class HtmlCellText {
         return w.equals("pre") || w.equals("pre-wrap") || w.equals("break-spaces");
     }
 
+    /** white-space 값이 줄바꿈을 유지하는지 (pre 계열, pre-line) */
     static boolean keepsNewlines(String whiteSpace) {
         if (whiteSpace == null) {
             return false;
@@ -289,6 +301,7 @@ final class HtmlCellText {
         return preserves(w) || w.equals("pre-line");
     }
 
+    /** white-space 값이 자동 줄 바꿈을 허용하는지 (nowrap·pre가 아니면 허용) */
     static boolean wraps(String whiteSpace) {
         if (whiteSpace == null) {
             return true;

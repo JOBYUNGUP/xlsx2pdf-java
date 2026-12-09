@@ -200,10 +200,16 @@ final class SlideRenderer {
 
     // ================================================================== 그리기 객체 공장
 
+    /**
+     * POI 그리기 공장을 바꿔 끼워 도형 종류별로 이 모듈의 그리기를 씀.
+     * 글자 상자·도형 글자는 {@link SlideText}(PowerPoint 줄 배치 규칙), 표는 {@link SlideTable}, 차트는 {@link ChartPainter},
+     * SmartArt는 {@link SlideDiagram}의 그림 그룹. 모든 도형은 오류가 나도 그 도형만 생략하도록 감쌈.
+     */
     private final class SlideDrawFactory extends DrawFactory {
         private final SlideText text;
         private final SlideText.Fonts textFonts;
 
+        /** @param fonts 글꼴 폴더 기준 글꼴 관리자 (글자 배치와 출력이 같은 글꼴을 쓰게) */
         SlideDrawFactory(final FontManager fonts) {
             textFonts = new SlideText.Fonts() {
                 @Override
@@ -245,6 +251,7 @@ final class SlideRenderer {
             }
         }
 
+        /** 모든 도형: 시간 제한 확인 후 오류에 안전한 래퍼로 감쌈 */
         @Override
         public Drawable getDrawable(org.apache.poi.sl.usermodel.Shape<?, ?> shape) {
             try {
@@ -261,6 +268,7 @@ final class SlideRenderer {
             return new SafeDrawable(d, shape);
         }
 
+        /** 그래픽 틀: 차트(설정에 따라 생략), SmartArt(미리 그린 그림 그룹), 그 밖은 POI 기본 */
         private Drawable frame(final XSLFGraphicFrame f) {
             if (f.hasChart() && !options.isRenderCharts()) {
                 return new org.apache.poi.sl.draw.DrawGraphicalFrame(f) {
@@ -296,6 +304,7 @@ final class SlideRenderer {
             return super.getDrawable((GraphicalFrame<?, ?>) f);
         }
 
+        /** 글상자: 글자를 SlideText로 그림 */
         @Override
         public org.apache.poi.sl.draw.DrawTextBox getDrawable(final org.apache.poi.sl.usermodel.TextBox<?, ?> ts) {
             return new org.apache.poi.sl.draw.DrawTextBox(ts) {
@@ -317,6 +326,7 @@ final class SlideRenderer {
             };
         }
 
+        /** 글자가 있는 도형: 도형은 POI, 글자는 SlideText */
         @Override
         public org.apache.poi.sl.draw.DrawTextShape getDrawable(final org.apache.poi.sl.usermodel.TextShape<?, ?> ts) {
             return new org.apache.poi.sl.draw.DrawTextShape(ts) {
@@ -338,6 +348,7 @@ final class SlideRenderer {
             };
         }
 
+        /** 자유형 도형: 글자는 SlideText */
         @Override
         public org.apache.poi.sl.draw.DrawFreeformShape getDrawable(
                 final org.apache.poi.sl.usermodel.FreeformShape<?, ?> ts) {
@@ -360,6 +371,7 @@ final class SlideRenderer {
             };
         }
 
+        /** 그림 도형: 채우기·테두리를 먼저 그리고 그림을 마지막에 (PowerPoint 순서) */
         @Override
         public org.apache.poi.sl.draw.DrawPictureShape getDrawable(
                 final org.apache.poi.sl.usermodel.PictureShape<?, ?> ps) {
@@ -414,6 +426,7 @@ final class SlideRenderer {
             };
         }
 
+        /** 표: SlideTable로 그림 (POI 4.1.2 표 셀 높이·테두리 오류 보정) */
         @Override
         public org.apache.poi.sl.draw.DrawTableShape getDrawable(final org.apache.poi.sl.usermodel.TableShape<?, ?> ts) {
             return new org.apache.poi.sl.draw.DrawTableShape(ts) {
@@ -492,6 +505,7 @@ final class SlideRenderer {
         return c;
     }
 
+    /** 테마 색 이름(dk1, accent1 …) → 색 (없으면 null) */
     private static java.awt.Color themeColor(org.apache.poi.xslf.usermodel.XSLFTheme theme, String name) {
         try {
             org.openxmlformats.schemas.drawingml.x2006.main.CTColor c = theme.getCTColor(name);
@@ -527,6 +541,7 @@ final class SlideRenderer {
         }
     }
 
+    /** XML 객체의 속성 값 */
     private static String attrText(org.apache.xmlbeans.XmlObject o, String name) {
         org.apache.xmlbeans.XmlCursor c = o.newCursor();
         try {
@@ -536,6 +551,7 @@ final class SlideRenderer {
         }
     }
 
+    /** 그래픽 틀의 종류 URI (차트, SmartArt, 표 …) */
     private static String graphicUri(XSLFGraphicFrame f) {
         try {
             org.apache.xmlbeans.XmlObject x = f.getXmlObject();
@@ -612,6 +628,7 @@ final class SlideRenderer {
             guard(g, 2);
         }
 
+        /** POI 그리기 호출을 감싸 오류가 나면 그래픽 상태를 되돌리고 경고 (제한 초과는 그대로 던짐) */
         private void guard(Graphics2D g, int what) {
             AffineTransform t = g.getTransform();
             Shape c = g.getClip();
@@ -676,6 +693,7 @@ final class SlideRenderer {
             return new Font(fam, style, 1).deriveFont((float) size);
         }
 
+        /** 글꼴 이름 → 실제로 쓸 글꼴 (폴더에 있으면 그대로, 없으면 이름 바꿔 쓰기 표, 그래도 없으면 기본 글꼴 + 경고) */
         private String map(String typeface) {
             FontRegistry reg = engine.fontRegistry();
             if (typeface != null && !typeface.isEmpty()) {
@@ -699,6 +717,7 @@ final class SlideRenderer {
         }
     }
 
+    /** POI에 넘기는 글꼴 정보 (이름만) */
     private static final class Info implements FontInfo {
         private final String typeface;
 
@@ -720,6 +739,7 @@ final class SlideRenderer {
         private AwtFonts() {
         }
 
+        /** 글꼴을 AWT에 한 번만 등록 (JVM 전역이므로 동기화, 시스템 글꼴과 이름이 같으면 등록하지 않음) */
         static synchronized void ensure(FontRegistry reg, String family) {
             String k = FontRegistry.key(family);
             if (!DONE.add(k)) {
@@ -757,12 +777,12 @@ final class SlideRenderer {
 
     // ================================================================== 그림
 
-    /** 그림 렌더러: 제한 확인, JPEG·PNG 원본 유지, EMF/WMF 시간 제한 */
     /** 그림 수 (모든 그림 렌더러가 함께 셈: 제한 우회 방지) */
     private int imageCount;
     /** EMF/WMF 변환 스레드 (공유) */
     private ExecutorService worker;
 
+    /** 그림 렌더러: 제한 확인, JPEG·PNG 원본 유지, EMF/WMF 시간 제한 */
     final class SlideImages implements ImageRenderer, SlidePaint.Textures {
         private byte[] data;
         private String type;
@@ -786,6 +806,7 @@ final class SlideRenderer {
             fx = e;
         }
 
+        /** 그림 스트림 읽기 (크기 제한) */
         @Override
         public void loadImage(InputStream data, String contentType) throws IOException {
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -802,6 +823,7 @@ final class SlideRenderer {
             loadImage(out.toByteArray(), contentType);
         }
 
+        /** 그림 데이터 확인: 개수 제한, 지원 형식, 머리글로 화소 수 제한 (넘으면 생략 + 경고) */
         @Override
         public void loadImage(byte[] bytes, String contentType) throws IOException {
             data = null;
@@ -895,6 +917,7 @@ final class SlideRenderer {
             return decoded();
         }
 
+        /** 그림 (EMF/WMF는 그 크기로 시간 제한 변환) */
         @Override
         public BufferedImage getImage(Dimension2D dim) {
             if (type != null && (type.equals("emf") || type.equals("wmf"))) {
@@ -922,6 +945,7 @@ final class SlideRenderer {
             return drawImage(graphics, anchor, null);
         }
 
+        /** 그림 그리기 (자르기 반영, 벡터 출력이면 JPEG는 다시 압축하지 않고 원본 데이터를 넣음) */
         @Override
         public boolean drawImage(Graphics2D graphics, Rectangle2D anchor, Insets clip) {
             if (data == null || anchor.getWidth() <= 0 || anchor.getHeight() <= 0) {
@@ -1097,6 +1121,7 @@ final class SlideRenderer {
             this.crop = crop;
         }
 
+        /** 벡터 출력: 도형으로 자른 뒤 그림을 늘여 그림 */
         @Override
         public void fill(VectorGraphics2D g, Shape s) {
             Shape old = g.getClip();
@@ -1113,6 +1138,7 @@ final class SlideRenderer {
             return TRANSLUCENT;
         }
 
+        /** 래스터 출력용 (화면 그리기 등): 그림을 늘여 칠함 */
         @Override
         public java.awt.PaintContext createContext(java.awt.image.ColorModel cm, java.awt.Rectangle deviceBounds,
                 Rectangle2D userBounds, AffineTransform xform, RenderingHints hints) {
@@ -1281,6 +1307,7 @@ final class SlideRenderer {
 
         private static final String A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
+        /** 속성 숫자 (1/1000 % 등 원래 단위, 없으면 기본값) */
         private static double num(org.apache.xmlbeans.XmlCursor c, String attr, double def) {
             String v = c.getAttributeText(new javax.xml.namespace.QName(attr));
             if (v == null) {

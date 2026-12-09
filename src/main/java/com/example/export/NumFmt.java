@@ -16,6 +16,13 @@ import java.util.Map;
  *
  * 규칙은 Excel에서 직접 확인한 결과를 따릅니다 (개발용 FormatProbe로 비교).
  * 표시 문자열 외에 채움 문자(*x) 위치, 여백(_x) 위치, ### 표시 여부를 함께 돌려줍니다.
+  * <p>형식 문자열 구조: 세미콜론으로 최대 4구역 "양수;음수;0;텍스트". 구역마다 [색], [조건](예: [&gt;=100]),
+  * [$-로캘], [DBNum1~4](한자·한글 숫자)를 붙일 수 있습니다. 처리 순서:
+  * <ol>
+  * <li>{@link #parse}: 형식 문자열을 구역·토큰으로 해석 (최근 2000개 캐시, 여러 스레드 공유)</li>
+  * <li>{@link Format#number}/{@link Format#text}: 값에 맞는 구역을 골라 숫자·날짜·텍스트 규칙으로 출력</li>
+  * </ol>
+  * 숫자는 Excel처럼 유효 숫자 15자리로 반올림한 BigDecimal로 계산해 이진 소수 오차(0.1+0.2 등)가 드러나지 않게 합니다.
  */
 final class NumFmt {
 
@@ -38,6 +45,7 @@ final class NumFmt {
 
     // ------------------------------------------------------------------ 한국어 Excel 기본 형식 번호
 
+    /** 내장 형식 번호(0~58) → 한국어 Excel에서 보이는 형식 문자열 (번호만 저장된 파일을 위해) */
     private static final String[] BUILTIN = new String[59];
 
     static {
@@ -66,6 +74,7 @@ final class NumFmt {
 
     // ------------------------------------------------------------------ 해석 결과 (캐시)
 
+    /** 해석 결과 캐시 크기 (오래 안 쓴 것부터 버림) */
     private static final int CACHE_MAX = 2000;
     private static final Map<String, Format> CACHE = new LinkedHashMap<String, Format>(64, 0.75f, true) {
         private static final long serialVersionUID = 1L;
@@ -76,6 +85,7 @@ final class NumFmt {
         }
     };
 
+    /** 형식 문자열 해석 (캐시, null이면 General) */
     static Format parse(String code) {
         String key = code == null ? "General" : code;
         synchronized (CACHE) {
@@ -106,11 +116,17 @@ final class NumFmt {
 
     // ------------------------------------------------------------------ 토큰
 
+    /**
+     * 토큰 종류: LIT 글자, PAD 여백(_x), FILL 채움(*x), D0/DH/DQ 숫자 자리(0 # ?), DOT 소수점, COMMA 쉼표,
+     * PERCENT %, EXP 지수(E+), SLASH 분수, AT 텍스트(@), GENERAL 일반, 날짜·시간 요소, ELAPSED_* 경과 시간([h] 등)
+     */
     enum T { LIT, PAD, FILL, D0, DH, DQ, DOT, COMMA, PERCENT, EXP, SLASH, AT, GENERAL,
         YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, SUBSEC, AMPM, AAA, ELAPSED_H, ELAPSED_M, ELAPSED_S }
 
+    /** 구역 종류 (숫자, 날짜, 일반, 텍스트, 글자만) */
     enum Kind { NUMBER, DATE, GENERAL, TEXT, LITERAL }
 
+    /** 토큰 하나 */
     static final class Tok {
         final T t;
         String s;     // 글자(LIT), 오전/오후 표기(AMPM)
@@ -124,6 +140,7 @@ final class NumFmt {
         }
     }
 
+    /** 형식의 한 구역 (토큰 목록과 색·조건·로캘·숫자 해석 정보) */
     static final class Section {
         final List<Tok> toks = new ArrayList<Tok>();
         String color;
@@ -151,6 +168,7 @@ final class NumFmt {
             return ((condOp.equals("<") || condOp.equals("<=")) && condValue <= 0) || (condOp.equals("=") && condValue < 0);
         }
 
+        /** 조건 구역이 값에 맞는지 ([&lt;0] 등) */
         boolean matches(double v) {
             switch (condOp) {
                 case "<":
@@ -171,10 +189,12 @@ final class NumFmt {
 
     // ------------------------------------------------------------------ 형식
 
+    /** 해석한 형식 (구역 목록, 조건 구역이 있는지) */
     static final class Format {
         final List<Section> sections = new ArrayList<Section>();
         final boolean conditional;
 
+        /** 형식 코드 한 구역을 해석 (조건·색·숫자 자리·날짜 부분) */
         Format(String code) {
             for (String s : split(code)) {
                 sections.add(compile(s));
@@ -199,6 +219,12 @@ final class NumFmt {
             }
         }
 
+        /**
+         * 숫자에 형식 적용. 구역 선택: 조건이 있으면 조건으로, 없으면 양수/음수/0 순서 (음수 구역에서는 부호를 빼고 출력).
+         * 날짜 구역에서 범위를 벗어난 값(음수 등)은 ### 표시.
+         *
+         * @param date1904 1904 날짜 체계 (Mac Excel에서 만든 파일)
+         */
         Result number(double v, boolean date1904) {
             if (Double.isNaN(v) || Double.isInfinite(v)) {
                 Result r = new Result();
@@ -275,6 +301,7 @@ final class NumFmt {
             return r;
         }
 
+        /** 문자열에 형식 적용 (텍스트 구역이 있으면 @ 자리에 문자열을 넣고, 없으면 문자열 그대로) */
         Result text(String s) {
             Section sec = null;
             if (sections.size() >= 4) {
@@ -326,6 +353,7 @@ final class NumFmt {
         return out;
     }
 
+    /** 구역 문자열 하나 → 토큰 목록 (따옴표 글자, \ 이스케이프, [ ] 괄호, 날짜·숫자 기호 구분) */
     private static Section compile(String src) {
         Section s = new Section();
         List<Tok> t = s.toks;
@@ -435,6 +463,7 @@ final class NumFmt {
         return s;
     }
 
+    /** 글자 토큰 추가 (앞 토큰도 글자면 이어 붙임) */
     private static void lit(List<Tok> t, String s) {
         if (s.isEmpty()) {
             return;
@@ -452,6 +481,7 @@ final class NumFmt {
         {"white", "흰색"}, {"yellow", "노랑"},
     };
 
+    /** [ ] 안의 내용 해석: 색, 조건, 로캘·DBNum, 경과 시간 */
     private static void bracket(Section s, String b) {
         String lb = b.trim().toLowerCase(Locale.ROOT);
         for (String[] c : COLOR_NAMES) {
@@ -519,6 +549,7 @@ final class NumFmt {
                 || t == T.AMPM || t == T.AAA || t == T.ELAPSED_H || t == T.ELAPSED_M || t == T.ELAPSED_S;
     }
 
+    /** 토큰을 보고 구역 종류(숫자/날짜/텍스트…)를 정하고 숫자 해석 정보(자릿수, 배율 등)를 계산 */
     private static void classify(Section s) {
         List<Tok> t = s.toks;
         // 시스템 날짜/시간 로캘: 한국어 Windows 기본 긴 날짜·시간 형식
@@ -772,6 +803,7 @@ final class NumFmt {
             sb.append(s);
         }
 
+        /** 여백 _x: 그 글자 폭만큼 빈칸 (위치만 기록하고 그리는 쪽에서 폭 계산) */
         void pad(char c) {
             if (pads == null) {
                 pads = new ArrayList<int[]>();
@@ -787,6 +819,7 @@ final class NumFmt {
             }
         }
 
+        /** 조립한 결과를 Result로 옮김 */
         void into(Result r) {
             r.text = sb.toString();
             r.fillAt = fillAt;
@@ -797,6 +830,7 @@ final class NumFmt {
         }
     }
 
+    /** 숫자·날짜 구역에 공통인 토큰 출력 (글자, 여백, 채움) */
     private static void common(Tok k, Out out) {
         if (k.t == T.LIT) {
             out.add(k.s);
@@ -836,6 +870,7 @@ final class NumFmt {
         return new BigDecimal(v).round(MC15);
     }
 
+    /** 숫자 구역 출력 (백분율·쉼표 배율·지수·분수 처리). 출력할 수 없으면 false */
     private static boolean numberSection(Section s, double a, boolean minus, Out out) {
         BigDecimal x = excel(a);
         if (s.percent > 0) {
@@ -880,6 +915,7 @@ final class NumFmt {
         return true;
     }
 
+    /** 앞에 n글자를 넣었을 때 기록한 위치들을 뒤로 밂 */
     private static void shift(Out o, int n) {
         if (o.pads != null) {
             for (int[] p : o.pads) {
@@ -943,6 +979,7 @@ final class NumFmt {
         return nonZero;
     }
 
+    /** 소수점 뒤 몇 번째 자리 토큰인지 */
     private static int decimalIndex(List<Tok> t, int dot, int i) {
         int n = 0;
         for (int j = dot + 1; j < i; j++) {
@@ -1001,6 +1038,7 @@ final class NumFmt {
         return slots;
     }
 
+    /** 남는 숫자 자리 채우기: 0은 '0', ?는 공백, #은 없음 */
     private static void padDigit(StringBuilder sb, T type, boolean grouping, int count) {
         if (type == T.D0) {
             sb.append('0');
@@ -1305,6 +1343,7 @@ final class NumFmt {
 
     // ------------------------------------------------------------------ General
 
+    /** 구역 안의 General 토큰 출력 (DBNum이면 한자·한글 수사) */
     private static void generalSection(Section s, double a, boolean minus, Out out) {
         String g;
         if (s.dbnum > 0) {
@@ -1327,6 +1366,7 @@ final class NumFmt {
         }
     }
 
+    /** General 형식 (maxChars: 칸에 들어갈 글자 수, 넘으면 자릿수를 줄이거나 지수 표기) */
     static Result general(double v, int maxChars, int dbnum) {
         Result r = new Result();
         String g = dbnum > 0 ? dbGeneral(Math.abs(v), dbnum) : generalText(Math.abs(v), maxChars);
@@ -1387,6 +1427,7 @@ final class NumFmt {
         return fixed;
     }
 
+    /** 소수 끝 0과 소수점 제거 */
     private static String trimZeros(String s) {
         if (s.indexOf('.') >= 0) {
             int e = s.length();
@@ -1503,6 +1544,7 @@ final class NumFmt {
     private static final String[] DAYS = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
     private static final String[] DAYS_KO = {"일", "월", "화", "수", "목", "금", "토"};
 
+    /** 날짜·시간 구역 출력 (일련번호 → 날짜, 1900년 2월 29일 버그 재현, 범위 밖이면 false) */
     private static boolean date(Section s, double v, boolean minus, boolean date1904, Out out) {
         if (s.elapsedOnly) {
             return elapsedOnly(s, v, out);
@@ -1641,6 +1683,7 @@ final class NumFmt {
         return true;
     }
 
+    /** 오전/오후 표기 (AM/PM, A/P, 上午/下午, 한국어 Excel은 "오전/오후") */
     private static String ampm(String token, boolean pm, boolean korean) {
         if (token.equals("上午/下午")) {
             return pm ? "下午" : "上午";

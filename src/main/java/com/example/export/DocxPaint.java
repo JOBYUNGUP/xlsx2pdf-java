@@ -59,6 +59,7 @@ final class DocxPaint {
     private VectorGraphics2D g;
     private final Deque<Shape> clips = new ArrayDeque<Shape>();
 
+    /** @param deadline 변환 마감 시각 (그리기 중에도 시간 제한 검사) */
     DocxPaint(XlsxToPdfConverter engine, ConversionReport report, DocxModel doc, PDDocument pdf, DocFonts fonts,
             long deadline) {
         this.engine = engine;
@@ -100,6 +101,7 @@ final class DocxPaint {
         }
     }
 
+    /** EMF/WMF 변환 스레드 정리 */
     void close() {
         if (worker != null) {
             worker.shutdownNow();
@@ -115,6 +117,7 @@ final class DocxPaint {
         }
     }
 
+    /** 명령 목록 차례로 그리기 (일정 개수마다 시간 확인) */
     private void ops(List<DocxLayout.Op> list) throws ConversionLimitException {
         int n = 0;
         for (DocxLayout.Op o : list) {
@@ -125,6 +128,7 @@ final class DocxPaint {
         }
     }
 
+    /** 명령 하나 (글자, 선, 사각형 채우기, 개체) */
     private void op(DocxLayout.Op o) throws ConversionLimitException {
         if (o instanceof DocxLayout.TextOp) {
             text((DocxLayout.TextOp) o);
@@ -151,6 +155,7 @@ final class DocxPaint {
 
     // ------------------------------------------------------------------ 글자
 
+    /** 글자 조각 (글꼴·크기·색·굵게·기울임, 링크. 투명한 글자는 생략하되 공백 한 칸은 내보내 글자 추출 시 단어가 붙지 않게) */
     private void text(DocxLayout.TextOp t) {
         if (t.text == null || t.text.isEmpty() || t.color == null || t.color.getAlpha() == 0 && !" ".equals(t.text)) {
             return;
@@ -191,6 +196,7 @@ final class DocxPaint {
 
     // ------------------------------------------------------------------ 선
 
+    /** 선 (밑줄·취소선·테두리: 실선, 이중, 점선, 파선, 굵은 선, 물결) */
     private void line(DocxLayout.LineOp l) {
         if (l.color == null || l.width <= 0 || l.style == null) {
             return;
@@ -244,6 +250,7 @@ final class DocxPaint {
         stroke(new Line2D.Float(l.x1, l.y1, l.x2, l.y2), w, dash, cap);
     }
 
+    /** 선에 수직인 단위 벡터 (이중선 간격용) */
     private static float[] normal(DocxLayout.LineOp l) {
         float dx = l.x2 - l.x1;
         float dy = l.y2 - l.y1;
@@ -259,6 +266,7 @@ final class DocxPaint {
         g.draw(s);
     }
 
+    /** 물결선 */
     private void wave(DocxLayout.LineOp l, float w) {
         float len = (float) Math.hypot(l.x2 - l.x1, l.y2 - l.y1);
         if (len < 0.5f) {
@@ -283,6 +291,7 @@ final class DocxPaint {
 
     // ------------------------------------------------------------------ 그림·도형
 
+    /** 개체 (그림·도형·차트·그룹, 회전·뒤집기 적용) */
     private void draw(DocxLayout.DrawOp op) throws ConversionLimitException {
         DocxModel.Drawing d = op.d;
         if (op.w <= 0 && op.h <= 0) {
@@ -329,6 +338,7 @@ final class DocxPaint {
         }
     }
 
+    /** 도형: 윤곽·채우기·선 (+ 글상자 글자는 배치 단계에서 따로 명령으로 나옴) */
     private void shape(DocxModel.Shape s, Rectangle2D.Float box) {
         Shape outline = geometry(s, box);
         Composite old = g.getComposite();
@@ -513,6 +523,7 @@ final class DocxPaint {
         }
     }
 
+    /** 그림 (JPEG·PNG는 원본 데이터 그대로, EMF/WMF는 시간 제한 변환) */
     private void image(DocxModel.Image im, Rectangle2D.Float box) {
         if (im.data == null || im.kind == null) {
             return;
@@ -576,6 +587,7 @@ final class DocxPaint {
         }
     }
 
+    /** 그림 해독 (캐시, 실패하면 null) */
     private BufferedImage decode(DocxModel.Image im) {
         if (decoded.containsKey(im)) {
             return decoded.get(im);
@@ -628,6 +640,7 @@ final class DocxPaint {
 
     // ------------------------------------------------------------------ 차트
 
+    /** 차트 (ChartPainter를 GraphicsCanvas로 감싸 그림, 설정에 따라 생략) */
     private void chart(DocxModel.Drawing d, Rectangle2D.Float box) {
         if (!options.isRenderCharts()) {
             return;

@@ -8,7 +8,7 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 |---|---|
 | 대상 환경 | Java 1.8, Spring 4.2.5, Windows Server 2016 (Linux도 가능) |
 | 사용 라이브러리 | Apache POI 4.1.2, Apache PDFBox 2.0.37 |
-| 라이선스 | 위 라이브러리는 모두 **Apache License 2.0** (상용 사용·배포 가능, 소스 공개 의무 없음) |
+| 라이선스 | 위 라이브러리는 **Apache License 2.0** (상용 사용·배포 가능, 소스 공개 의무 없음). POI가 함께 쓰는 curvesapi만 BSD 3-Clause. 전체 목록과 배포 시 고지 방법은 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), 원문은 `licenses/` |
 | 외부 프로그램 | 없음 (LibreOffice, Office 불필요) |
 
 ---

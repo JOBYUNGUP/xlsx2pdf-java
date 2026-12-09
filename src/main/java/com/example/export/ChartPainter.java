@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -19,22 +18,32 @@ import org.w3c.dom.NodeList;
 
 /**
  * 차트 그리기 (차트 XML에 저장된 계산값 사용).
+  * <p>차트 XML(chartN.xml)은 POI 경량 스키마에 없는 요소가 많아 DOM으로 직접 읽습니다(DOCTYPE 금지 파서).
+  * 값은 차트가 참조하는 시트 셀에서 먼저 읽고, 읽을 수 없으면 XML에 저장된 캐시 값을 씁니다(Excel과 같은 동작).
+  * <p>배치 순서: 제목 → 범례 → 그림 영역(축 눈금 글자 폭만큼 안쪽) → 계열 그리기 → 데이터 레이블.
+  * 색은 계열 서식(spPr)이 없으면 테마 강조색 1~6을 차례로(7번째부터 어둡게·밝게 변형) 씁니다.
+  * Canvas에만 그리므로 PDF 쪽과 pptx/docx(GraphicsCanvas) 모두에 쓰입니다. 세부 배치는 Excel과 조금 다를 수 있습니다.
  * 지원: 세로/가로 막대(묶은·누적·100% 누적), 꺾은선, 영역, 원형, 도넛, 분산형. 3차원 차트는 2차원으로 그림.
  */
 final class ChartPainter {
 
+    /** 차트 글자 기본 색 (Office 기본 차트 스타일의 회색) */
     private static final Color TEXT = new Color(0x59, 0x59, 0x59);
+    /** 눈금선 색 */
     private static final Color GRID = new Color(0xD9, 0xD9, 0xD9);
 
     private final Context ctx;
+    /** 차트 기본 글자 서식 (차트마다 txPr에서 정함) */
     private TextStyle base;
 
+    /** @param ctx 변환 문맥 (색 해석, 글꼴, 셀 값 읽기) */
     ChartPainter(Context ctx) {
         this.ctx = ctx;
     }
 
     // ------------------------------------------------------------------ 모델
 
+    /** 계열 하나: 이름, 항목·값(분산형은 x값도), 서식, 데이터 레이블 표시 여부 */
     private static final class Series {
         String name;
         List<String> cats = new ArrayList<String>();
@@ -54,6 +63,7 @@ final class ChartPainter {
         boolean showCat;
     }
 
+    /** 같은 종류의 계열 묶음 (barChart, lineChart … 요소 하나) */
     private static final class Group {
         String type; // bar, line, area, pie, doughnut, scatter
         boolean horizontal;
@@ -69,6 +79,7 @@ final class ChartPainter {
         final List<Series> series = new ArrayList<Series>();
     }
 
+    /** 값 축 설정 (삭제, 눈금선, 최소·최대·주 단위, 거꾸로, 제목) */
     private static final class Axis {
         boolean deleted;
         boolean gridlines;
@@ -82,6 +93,7 @@ final class ChartPainter {
 
     // ------------------------------------------------------------------ 그리기
 
+    /** 엑셀 시트의 차트 그리기 (x, top, w, h: 쪽 좌표 사각형, scale: 인쇄 배율) */
     void draw(Canvas g, XSSFChart chart, float x, float top, float w, float h, float scale) throws IOException {
         draw(g, chart.getPackagePart(), x, top, w, h, scale);
     }
@@ -275,6 +287,7 @@ final class ChartPainter {
 
     // ------------------------------------------------------------------ 원형
 
+    /** 원형·도넛 (첫 조각 각도, 구멍 크기, 조각별 색, 값/백분율/항목 레이블) */
     private void pie(Canvas g, Group gr, float x, float top, float w, float h, float scale) throws IOException {
         if (gr.series.isEmpty()) {
             return;
@@ -326,6 +339,10 @@ final class ChartPainter {
 
     // ------------------------------------------------------------------ 축 차트
 
+    /**
+     * 축이 있는 차트: 값 범위 계산(누적이면 합계, 100% 누적이면 0~100%) → 보기 좋은 눈금 → 축·눈금선·눈금 글자 →
+     * 그룹별 막대/꺾은선/영역/분산형 그리기 → 축 제목.
+     */
     private void axes(Canvas g, Element plot, List<Group> groups, float x, float top, float w, float h, float scale)
             throws IOException {
         Axis valAx = axis(first(plot, "valAx"));
@@ -587,6 +604,7 @@ final class ChartPainter {
         }
     }
 
+    /** 막대 (간격 너비 gapWidth, 겹치기 overlap, 묶은/누적/100% 누적, 가로 막대) */
     private void bars(Canvas g, Group gr, int n, double lo, double hi, float px, float pt, float pw, float ph,
             float scale, boolean reverse) throws IOException {
         if (n == 0 || gr.series.isEmpty()) {
@@ -673,6 +691,7 @@ final class ChartPainter {
         }
     }
 
+    /** 꺾은선·영역 (누적, 부드러운 선, 표식) */
     private void lines(Canvas g, Group gr, int n, double lo, double hi, float px, float pt, float pw, float ph,
             float scale) throws IOException {
         if (n == 0) {
@@ -767,6 +786,7 @@ final class ChartPainter {
         }
     }
 
+    /** 점들을 잇는 선 (smooth면 곡선) */
     private static void stroke(Canvas g, List<Float> xs, List<Float> ys, Color c, float lw, boolean smooth)
             throws IOException {
         if (smooth) {
@@ -776,6 +796,7 @@ final class ChartPainter {
         }
     }
 
+    /** 분산형 (x값·y값 모두 수치 축) */
     private void scatter(Canvas g, Group gr, double lo, double hi, double xlo, double xhi, float px, float pt,
             float pw, float ph, float scale) throws IOException {
         for (Series s : gr.series) {
@@ -803,6 +824,7 @@ final class ChartPainter {
 
     // ------------------------------------------------------------------ 읽기
 
+    /** 차트 종류 요소 하나 → 그룹 (계열 이름·항목·값·서식·레이블 설정 읽기) */
     private Group group(Element e, String n) {
         Group g = new Group();
         if (n.equals("barChart") || n.equals("bar3DChart")) {
@@ -945,6 +967,7 @@ final class ChartPainter {
         return g;
     }
 
+    /** 값 축 요소 → 설정 */
     private Axis axis(Element e) {
         Axis a = new Axis();
         if (e == null) {
@@ -974,6 +997,7 @@ final class ChartPainter {
         return a;
     }
 
+    /** 차트 제목 (글자가 없고 자동 제목이면 계열이 하나일 때 계열 이름) */
     private String title(Element ch, List<Group> groups) {
         Element t = child(ch, "title");
         Element atd = child(ch, "autoTitleDeleted");
@@ -1017,6 +1041,7 @@ final class ChartPainter {
         return null;
     }
 
+    /** 축 제목 글자 */
     private String axisTitle(Element ax) {
         Element t = child(ax, "title");
         if (t == null) {
@@ -1038,6 +1063,7 @@ final class ChartPainter {
         return sb.toString();
     }
 
+    /** txPr의 글자 서식(크기·굵게·색)을 기본 서식에 덮어씀 */
     private TextStyle styleFrom(Element holder, TextStyle def) {
         TextStyle s = def.copy();
         if (holder == null) {
@@ -1068,10 +1094,12 @@ final class ChartPainter {
 
     // ------------------------------------------------------------------ 도우미
 
+    /** 눈금·레이블 글자 서식 */
     private TextStyle labelStyle() {
         return base.copy();
     }
 
+    /** i번째 계열 기본 색 (강조색 1~6, 7번째부터는 한 바퀴마다 어둡게·밝게 번갈아 변형) */
     private Color seriesColor(int i) {
         Color base = Dml.accent(i % 6, ctx.colors);
         int cycle = i / 6;
@@ -1081,6 +1109,7 @@ final class ChartPainter {
         return cycle % 2 == 1 ? Colors.mix(base, Color.BLACK, 0.4f) : Colors.mix(base, Color.WHITE, 0.4f);
     }
 
+    /** 점(항목)별 색 (요소마다 다른 색 varyColors, 직접 지정 dPt) */
     private Color pointColor(Series s, int i, boolean vary) {
         if (s.pointColors != null && i < s.pointColors.length && s.pointColors[i] != null) {
             return s.pointColors[i];
@@ -1091,6 +1120,7 @@ final class ChartPainter {
         return s.fill != null ? s.fill : seriesColor(0);
     }
 
+    /** 범례 표식 (꺾은선은 짧은 선, 그 밖은 사각형) */
     private void legendMark(Canvas g, float x, float top, float size, Color c, boolean line, float scale)
             throws IOException {
         if (c == null) {
@@ -1103,10 +1133,12 @@ final class ChartPainter {
         }
     }
 
+    /** 글자 폭 (pt, 배율 전) */
     private float textWidth(String s, TextStyle st) {
         return ctx.layout.width(s, st, 1f);
     }
 
+    /** 글자 그리기, 그린 폭을 돌려줌 */
     private float text(Canvas g, String s, TextStyle st, float x, float baseline, float scale) throws IOException {
         if (s == null || s.isEmpty()) {
             return 0;
@@ -1115,6 +1147,7 @@ final class ChartPainter {
         return g.text(DocFonts.segments(chain, s), x, baseline, st, st.size * scale);
     }
 
+    /** 값 → 표시 문자열 (계열·축의 표시 형식, 없으면 일반) */
     private String fmt(double v, String format) {
         String f = format == null || format.isEmpty() ? "General" : format;
         String s = ctx.values.formatNumber(v, 0, f);
@@ -1147,6 +1180,10 @@ final class ChartPainter {
         return null;
     }
 
+    /**
+     * 축 범위와 눈금 간격: 대략 5칸이 되도록 1·2·5×10^n 단위로 정하고, 값 범위에 5% 여유를 둔 뒤 눈금 단위로 내림·올림.
+     * 축에 최소·최대·주 단위가 지정되어 있으면 그 값을 씀. 반환 {최소, 최대, 간격}
+     */
     private static double[] niceScale(double min, double max, Axis ax) {
         if (ax != null && ax.min != null) {
             min = ax.min;
@@ -1180,6 +1217,7 @@ final class ChartPainter {
         return new double[] {lo, hi, step};
     }
 
+    /** 서식의 채우기 색 (없으면 null, 채우기 없음이면 Dml.NONE) */
     private Color fill(Element spPr) {
         if (spPr == null) {
             return null;
@@ -1197,6 +1235,7 @@ final class ChartPainter {
         return null;
     }
 
+    /** 서식의 선 색 */
     private Color lineColor(Element spPr) {
         Element ln = spPr == null ? null : child(spPr, "ln");
         if (ln == null) {
@@ -1209,6 +1248,7 @@ final class ChartPainter {
         return sf == null ? null : elementColor(sf);
     }
 
+    /** 서식의 선 굵기 (pt) */
     private static Float lineWidth(Element spPr) {
         Element ln = spPr == null ? null : child(spPr, "ln");
         if (ln == null || !ln.hasAttribute("w")) {
@@ -1221,6 +1261,7 @@ final class ChartPainter {
         }
     }
 
+    /** 색을 담은 요소 (그라데이션이면 첫 정지점) */
     private Element descendantColorHolder(Element e) {
         Element gs = descendant(e, "gs");
         return gs != null ? gs : e;
@@ -1248,6 +1289,7 @@ final class ChartPainter {
         return null;
     }
 
+    /** 항목 이름 목록 (시트 셀 → 없으면 strCache/numCache) */
     private List<String> strings(Element ref) {
         List<String> out = new ArrayList<String>();
         List<Object> live = resolve(ref, true);
@@ -1302,6 +1344,7 @@ final class ChartPainter {
         return out;
     }
 
+    /** 값 목록 (시트 셀 → 없으면 numCache, 빈 값은 null) */
     private List<Double> numbers(Element ref) {
         List<Double> out = new ArrayList<Double>();
         List<Object> live = resolve(ref, false);
@@ -1383,16 +1426,19 @@ final class ChartPainter {
         return out;
     }
 
+    /** 수치 항목(날짜 등)을 항목 축 표시 형식으로 */
     private String fmtCat(Double v, Element ref) {
         Element fc = descendant(ref, "formatCode");
         return fmt(v, fc == null ? null : fc.getTextContent());
     }
 
+    /** dLbls 안 표시 설정(showVal 등)이 켜져 있는지 */
     private static boolean flag(Element dl, String name) {
         Element e = child(dl, name);
         return e != null && ("1".equals(e.getAttribute("val")) || "true".equals(e.getAttribute("val")));
     }
 
+    /** 숫자 문자열 → Double (틀리면 null) */
     private static Double dbl(String s) {
         try {
             return s == null || s.isEmpty() ? null : Double.valueOf(s.trim());
@@ -1401,10 +1447,12 @@ final class ChartPainter {
         }
     }
 
+    /** 요소의 val 속성 정수 */
     private static int intVal(Element e, int def) {
         return intAttr(e, "val", def);
     }
 
+    /** 속성 정수 (없거나 틀리면 -1, "%"는 무시) */
     private static int intAttr(Element e, String name) {
         return intAttr(e, name, -1);
     }
@@ -1418,6 +1466,7 @@ final class ChartPainter {
         }
     }
 
+    /** Float 목록 → 배열 */
     private static float[] toArray(List<Float> l) {
         float[] a = new float[l.size()];
         for (int i = 0; i < a.length; i++) {
@@ -1426,6 +1475,7 @@ final class ChartPainter {
         return a;
     }
 
+    /** 이름(접두어 무시)이 같은 첫 자식 요소 */
     static Element child(Element e, String local) {
         if (e == null) {
             return null;
@@ -1438,6 +1488,7 @@ final class ChartPainter {
         return null;
     }
 
+    /** 자식 요소 목록 */
     static List<Element> children(Element e) {
         List<Element> out = new ArrayList<Element>();
         if (e == null) {
@@ -1451,10 +1502,12 @@ final class ChartPainter {
         return out;
     }
 
+    /** 이름이 같은 첫 자식 요소 */
     private static Element first(Element e, String local) {
         return child(e, local);
     }
 
+    /** 이름이 같은 모든 자식 요소 */
     private static List<Element> all(Element e, String local) {
         List<Element> out = new ArrayList<Element>();
         for (Element c : children(e)) {
@@ -1465,6 +1518,7 @@ final class ChartPainter {
         return out;
     }
 
+    /** 이름이 같은 첫 자손 요소 (깊이 우선) */
     static Element descendant(Element e, String local) {
         if (e == null) {
             return null;
@@ -1473,11 +1527,12 @@ final class ChartPainter {
         return l.getLength() == 0 ? null : (Element) l.item(0);
     }
 
+    /** 안전한 XML 파싱 (DOCTYPE 금지, 외부 개체·XInclude 끔) */
     static Document parse(InputStream in) throws IOException {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setNamespaceAware(true);
-            f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            f.setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             f.setFeature("http://xml.org/sax/features/external-general-entities", false);
             f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
@@ -1491,6 +1546,7 @@ final class ChartPainter {
         }
     }
 
+    /** 로캘과 무관한 소문자 */
     static String lower(String s) {
         return s.toLowerCase(Locale.ROOT);
     }

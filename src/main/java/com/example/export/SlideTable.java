@@ -170,6 +170,7 @@ final class SlideTable {
         return t.getColumnWidth(c);
     }
 
+    /** 행 높이 (배치된 셀 위치에서 읽음) */
     private static double rowHeight(XSLFTable t, int r, XSLFTableCell ref) {
         // 행 높이는 배치 결과(셀 위치)에서: 같은 행의 한 칸짜리 셀
         for (int c = 0; c < t.getNumberOfColumns(); c++) {
@@ -207,6 +208,7 @@ final class SlideTable {
         }
     }
 
+    /** 셀 테두리 한 변 (선 서식이 없거나 채우기 없음이면 그리지 않음) */
     private static void line(Graphics2D g, XSLFTable t, DrawPaint dp, Object own, CTLineProperties ls,
             double x0, double y0, double x1, double y1) {
         Paint p = null;
@@ -240,6 +242,7 @@ final class SlideTable {
         g.draw(new Line2D.Double(x0, y0, x1, y1));
     }
 
+    /** 표 배치: 셀 글자 높이에 맞춰 행 높이를 늘리고 셀 위치를 정함 (PowerPoint처럼 지정 높이보다 작아지지 않음) */
     static int[] layout(Graphics2D g, XSLFTable t, SlideText text) {
         int rows = t.getNumberOfRows();
         int cols = t.getNumberOfColumns();
@@ -304,6 +307,7 @@ final class SlideTable {
         return new int[] {rows, cols};
     }
 
+    /** v[from]부터 n개 합 */
     private static double span(double[] v, int from, int n) {
         double s = 0;
         for (int i = from; i < Math.min(v.length, from + Math.max(1, n)); i++) {
@@ -312,6 +316,7 @@ final class SlideTable {
         return s;
     }
 
+    /** 표에 지정된 표 스타일 (없으면 null) */
     private static CTTableStyle style(XSLFTable t) {
         try {
             CTTable ct = t.getCTTable();

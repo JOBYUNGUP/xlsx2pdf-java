@@ -4,16 +4,26 @@ import java.awt.Color;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * DrawingML(도형·차트) XML 조각에서 색, 채우기, 선 정보를 읽는 도우미.
+ * <p>엑셀 도형·차트의 서식은 POI 경량 스키마로 다루기 어려워, {@link Drawings#xml}로 접두어를 a:/c:로 통일한
+ * XML 문자열을 정규식과 간단한 태그 검색으로 읽습니다. 입력은 이미 XML 파서를 거친 POI 객체를 다시 쓴 문자열이므로
+ * 형식이 올바르다고 가정합니다.
+ * <p>색 표현: srgbClr(RGB), schemeClr(테마 색 이름), sysClr(시스템 색, lastClr 값 사용), prstClr(이름 색),
+ * scrgbClr(백분율 RGB)과 그 안의 변경자(lumMod·lumOff 밝기, shade 어둡게, tint 밝게, alpha 투명도).
+ */
 /** DrawingML(도형·차트) XML 조각에서 색, 채우기, 선 정보를 읽는 도우미 */
 final class Dml {
 
     /** 채우기 없음 표시용 */
     static final Color NONE = new Color(0, 0, 0, 0);
 
+    /** 색 요소 하나 (종류, 속성, 변경자 내용) */
     private static final Pattern COLOR = Pattern.compile(
             "<a:(srgbClr|schemeClr|sysClr|prstClr|scrgbClr)\\b([^>]*?)(/>|>(.*?)</a:\\1>)", Pattern.DOTALL);
     private static final Pattern VAL = Pattern.compile("\\bval=\"([^\"]*)\"");
     private static final Pattern LAST = Pattern.compile("\\blastClr=\"([0-9A-Fa-f]{6})\"");
+    /** 색 변경자 (값은 1/1000 % 단위: 100000 = 100%) */
     private static final Pattern MOD = Pattern.compile("<a:(lumMod|lumOff|shade|tint|alpha)\\b[^>]*\\bval=\"(\\d+)\"");
 
     private Dml() {
@@ -52,6 +62,7 @@ final class Dml {
         return modify(base, mods);
     }
 
+    /** 테마 색 이름(bg1, tx1, accent1~6, hlink …) → 색 */
     static Color scheme(String name, Colors colors) {
         int idx;
         switch (name) {
@@ -113,6 +124,7 @@ final class Dml {
         return scheme("accent" + (i % 6 + 1), colors);
     }
 
+    /** 이름 색 (자주 쓰는 것만, 그 밖은 검정) */
     private static Color preset(String n) {
         switch (n) {
             case "white":
@@ -133,6 +145,7 @@ final class Dml {
         }
     }
 
+    /** 색 변경자를 차례로 적용 (lumMod/lumOff는 HLS 밝기에, shade/tint는 RGB에) */
     private static Color modify(Color c, String mods) {
         if (mods.isEmpty()) {
             return c;
@@ -189,10 +202,12 @@ final class Dml {
         return alpha < 255 ? new Color(out.getRed(), out.getGreen(), out.getBlue(), alpha) : out;
     }
 
+    /** 0~1 → 0~255 */
     private static int clamp(double v) {
         return (int) Math.max(0, Math.min(255, Math.round(v * 255)));
     }
 
+    /** RGB → {H, L, S} */
     private static float[] rgbToHls(Color c) {
         float r = c.getRed() / 255f;
         float g = c.getGreen() / 255f;
@@ -217,6 +232,7 @@ final class Dml {
         return new float[] {h, l, s};
     }
 
+    /** HLS → RGB */
     private static Color hlsToRgb(float h, float l, float s) {
         if (s == 0) {
             int v = Math.round(l * 255);
@@ -228,6 +244,7 @@ final class Dml {
                 Math.round(hue(p, q, h - 1f / 3) * 255));
     }
 
+    /** HLS → RGB 보조 계산 */
     private static float hue(float p, float q, float t) {
         if (t < 0) {
             t += 1;
@@ -289,6 +306,7 @@ final class Dml {
         return open.isEmpty() ? null : xml.substring(s, i);
     }
 
+    /** 태그 시작 위치 (이름이 정확히 같은 것만: "&lt;a:ln"이 "&lt;a:lnRef"에 맞지 않게) */
     private static int indexOfTag(String xml, String qname, int from) {
         String open = "<" + qname;
         int i = xml.indexOf(open, from);
@@ -341,16 +359,19 @@ final class Dml {
         return new Object[] {solid == null ? null : color(solid, colors), w};
     }
 
+    /** 첫 번째 요소 블록을 지운 문자열 (예: 선 블록 안 색을 채우기 색으로 잘못 읽지 않게) */
     static String removeBlock(String xml, String qname) {
         String b = block(xml, qname);
         return b == null ? xml : xml.replace(b, "");
     }
 
+    /** 태그 글자에서 속성 값 (없으면 null, 이스케이프는 풀지 않음) */
     static String attr(String tagText, String name) {
         Matcher m = Pattern.compile("\\b" + name + "=\"([^\"]*)\"").matcher(tagText);
         return m.find() ? m.group(1) : null;
     }
 
+    /** XML 기본 문자 참조 풀기 (&amp;amp;는 마지막에 풀어 이중 해석 방지) */
     static String unescape(String s) {
         return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
                 .replace("&amp;", "&");

@@ -39,6 +39,7 @@ final class HtmlCss {
         char combinator;
     }
 
+    /** 규칙 하나 (선택자 하나 + 선언). 쉼표로 나열한 선택자는 규칙 여러 개로 나눔 */
     private static final class Rule {
         Compound[] parts;    // 왼쪽 → 오른쪽
         int specificity;
@@ -49,9 +50,11 @@ final class HtmlCss {
 
     /** 계산된 스타일 (상속 반영). 같은 조건이면 같은 객체 */
     static final class Style {
+        /** 속성 이름(소문자) → 값 */
         final Map<String, String> props;
         /** 글자 크기 (pt) */
         final float fontPt;
+        /** 캐시 키에 쓰는 번호 (같은 스타일 객체면 같은 번호) */
         final int id;
 
         Style(Map<String, String> props, float fontPt, int id) {
@@ -60,19 +63,25 @@ final class HtmlCss {
             this.id = id;
         }
 
+        /** 속성 값 (없으면 null) */
         String get(String name) {
             return props.get(name);
         }
     }
 
+    /** 읽은 모든 규칙 (읽은 순서 = 우선순위 순서) */
     private final List<Rule> rules = new ArrayList<Rule>();
+    /** 맨 오른쪽 조합의 아이디·클래스·태그별 규칙 색인 (요소마다 후보만 검사해 빠르게) */
     private final Map<String, List<Rule>> byId = new HashMap<String, List<Rule>>();
     private final Map<String, List<Rule>> byClass = new HashMap<String, List<Rule>>();
     private final Map<String, List<Rule>> byTag = new HashMap<String, List<Rule>>();
     private final List<Rule> universal = new ArrayList<Rule>();
+    /** 계산 조건 → 스타일 (같은 모양의 셀이 많아 대부분 재사용됨) */
     private final Map<String, Style> cache = new HashMap<String, Style>();
+    /** 요소 → 계산된 스타일 */
     private final Map<HtmlDom.Node, Style> computed = new HashMap<HtmlDom.Node, Style>();
     private final float rootPt;
+    /** 규칙 수 상한 (거대한 스타일시트로 시간을 끄는 공격 방지) */
     private final int maxRules;
     private int nextId;
 
@@ -84,11 +93,13 @@ final class HtmlCss {
 
     // ================================================================== 스타일시트 읽기
 
+    /** &lt;style&gt; 내용 추가 (외부 스타일시트는 읽지 않음) */
     void addStylesheet(String css) {
         String t = stripComments(css);
         parseBlock(t, 0, t.length());
     }
 
+    /** 규칙 목록 해석 (@media는 screen·all만 안쪽을 읽고, 그 밖의 @규칙은 건너뜀) */
     private void parseBlock(String t, int from, int to) {
         int i = from;
         while (i < to && rules.size() < maxRules) {
@@ -129,6 +140,7 @@ final class HtmlCss {
         }
     }
 
+    /** 규칙 등록 (명시도 계산, 색인에 추가) */
     private void add(Compound[] parts, Map<String, String> decl, boolean important) {
         Rule r = new Rule();
         r.parts = parts;
@@ -157,6 +169,7 @@ final class HtmlCss {
         }
     }
 
+    /** 색인에 규칙 추가 */
     private static void index(Map<String, List<Rule>> map, String key, Rule r) {
         List<Rule> l = map.get(key);
         if (l == null) {
@@ -269,6 +282,7 @@ final class HtmlCss {
         }
     }
 
+    /** 선언 모두 넣기 (축약 속성은 put에서 풀어 씀) */
     private static void putAll(Map<String, String> to, Map<String, String> from) {
         for (Map.Entry<String, String> e : from.entrySet()) {
             put(to, e.getKey(), e.getValue());
@@ -396,6 +410,11 @@ final class HtmlCss {
         }
     }
 
+    /**
+     * 요소의 스타일 계산 (뒤가 앞을 덮어씀): 상속 속성 → 표현 속성(bgcolor, align …) → 맞는 규칙(우선순위 순) →
+     * style 속성 → !important 규칙.
+     * em·% 글자 크기는 부모 크기 기준으로 pt로 바꿈. 같은 조건이면 캐시한 객체를 돌려줌.
+     */
     private Style compute(HtmlDom.Node el, Style parent) {
         String styleAttr = el.attr("style");
         String key = (parent == null ? -1 : parent.id) + "\u0001" + el.tag + "\u0001" + nz(el.attr("class")) + "\u0001"
@@ -476,10 +495,12 @@ final class HtmlCss {
         return s;
     }
 
+    /** null → 빈 문자열 */
     private static String nz(String s) {
         return s == null ? "" : s;
     }
 
+    /** 표현 속성 값들을 이은 문자열 (캐시 키용) */
     private static String presentational(HtmlDom.Node el) {
         StringBuilder sb = new StringBuilder();
         for (String a : PRESENTATIONAL) {
@@ -579,6 +600,7 @@ final class HtmlCss {
         }
     }
 
+    /** 요소에 맞는 규칙 (색인으로 후보를 고른 뒤 선택자 검사, 우선순위 순으로 정렬) */
     private List<Rule> match(HtmlDom.Node el) {
         List<Rule> cand = new ArrayList<Rule>();
         String id = el.attr("id");
@@ -613,12 +635,14 @@ final class HtmlCss {
         return out;
     }
 
+    /** null이 아니면 모두 추가 */
     private static void addAll(List<Rule> to, List<Rule> from) {
         if (from != null) {
             to.addAll(from);
         }
     }
 
+    /** 선택자의 i번째 조합부터 왼쪽으로 결합자를 따라 조상과 맞춰 봄 */
     private static boolean matches(Compound[] parts, int i, HtmlDom.Node el) {
         if (!matchesOne(parts[i], el)) {
             return false;
@@ -639,6 +663,7 @@ final class HtmlCss {
         return false;
     }
 
+    /** 조합 하나(태그·아이디·클래스)가 요소에 맞는지 */
     private static boolean matchesOne(Compound c, HtmlDom.Node el) {
         if (c.tag != null && !c.tag.equals(el.tag)) {
             return false;
@@ -738,6 +763,7 @@ final class HtmlCss {
         return Float.NaN;
     }
 
+    /** CSS 숫자 (너무 길거나 틀리면 NumberFormatException) */
     private static float number(String s) {
         String t = s.trim();
         if (t.isEmpty() || t.length() > 20) {
@@ -830,12 +856,14 @@ final class HtmlCss {
         return Math.max(0, Math.min(1, v));
     }
 
+    /** hsl() 색 → RGB (각 0~1) */
     private static Color hsl(float h, float s, float l) {
         float q = l < 0.5f ? l * (1 + s) : l + s - l * s;
         float p = 2 * l - q;
         return new Color(clamp01(hue(p, q, h + 1f / 3)), clamp01(hue(p, q, h)), clamp01(hue(p, q, h - 1f / 3)));
     }
 
+    /** HSL → RGB 보조 계산 */
     private static float hue(float p, float q, float t) {
         if (t < 0) {
             t += 1;
@@ -855,6 +883,7 @@ final class HtmlCss {
         return p;
     }
 
+    /** rgb() 성분 하나 (0~255 또는 백분율) */
     private static int channel(String s) {
         float v = s.endsWith("%") ? number(s.substring(0, s.length() - 1)) * 2.55f : number(s);
         return Math.max(0, Math.min(255, Math.round(v)));
@@ -908,6 +937,7 @@ final class HtmlCss {
 
     // ================================================================== 문자열 도구
 
+    /** CSS 주석 제거 (문자열 안의 /* 는 그대로) */
     static String stripComments(String css) {
         StringBuilder sb = new StringBuilder(css.length());
         int i = 0;
@@ -951,6 +981,7 @@ final class HtmlCss {
         return sb.toString();
     }
 
+    /** 따옴표 밖에서 글자 찾기 */
     private static int indexOutsideQuotes(String t, char ch, int from, int to) {
         char q = 0;
         for (int i = from; i < to; i++) {
@@ -970,6 +1001,7 @@ final class HtmlCss {
         return -1;
     }
 
+    /** 짝이 맞는 닫는 중괄호 위치 (없으면 끝) */
     private static int matchingBrace(String t, int open, int to) {
         int depth = 0;
         char q = 0;

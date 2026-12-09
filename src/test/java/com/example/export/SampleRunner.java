@@ -61,6 +61,7 @@ public class SampleRunner {
     private int passed;
     private final List<String> failures = new ArrayList<String>();
 
+    /** 샘플 생성 → 성공해야 할 파일 변환 → 거부되어야 할 파일 확인 → 편집·HTML·pptx·docx 확인 → 실패가 있으면 종료 코드 1 */
     public static void main(String[] args) throws Exception {
         File samplesDir = new File(args.length > 0 ? args[0] : "samples");
         File outDir = new File(args.length > 1 ? args[1] : "target/sample-output");
@@ -138,6 +139,7 @@ public class SampleRunner {
 
     // ---------------------------------------------------------------- 판정
 
+    /** 변환이 성공해야 하는 파일 */
     private void expectSuccess(XlsxToPdfConverter converter, File xlsx, File outDir) {
         mkdirs(outDir);
         File pdf = new File(outDir, baseName(xlsx) + ".pdf");
@@ -154,6 +156,7 @@ public class SampleRunner {
         }
     }
 
+    /** 보안 검사나 제한으로 거부되어야 하는 파일 */
     private void expectBlocked(XlsxToPdfConverter converter, File xlsx, File outDir) {
         mkdirs(outDir);
         File pdf = new File(outDir, baseName(xlsx) + ".pdf");
@@ -329,6 +332,7 @@ public class SampleRunner {
         byte[] transform(String name, byte[] data);
     }
 
+    /** zip 항목 하나의 글자를 바꿔 넣음 (보안 샘플 생성용) */
     static final class Replacer implements EntryTransformer {
         private final String entry;
         private final String from;
@@ -373,6 +377,7 @@ public class SampleRunner {
         }
     }
 
+    /** zip 파일을 항목별로 변형해 새 파일로 씀 (extraEntries는 추가 항목) */
     static File rewrite(File source, File target, EntryTransformer transformer,
             Map<String, byte[]> extraEntries) throws IOException {
         ZipFile zip = new ZipFile(source);
@@ -424,6 +429,7 @@ public class SampleRunner {
         }
     }
 
+    /** 스트림 전체 읽기 */
     private static byte[] readAll(InputStream in) throws IOException {
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -438,6 +444,7 @@ public class SampleRunner {
         }
     }
 
+    /** 폴더에서 확장자가 맞는 파일들 (이름 순) */
     static File[] listByExtension(File dir, final String ext) {
         File[] files = dir.listFiles(new java.io.FileFilter() {
             @Override
@@ -453,6 +460,7 @@ public class SampleRunner {
         return files;
     }
 
+    /** 폴더의 xlsx 파일들 */
     private static File[] listXlsx(File dir) {
         File[] files = dir.listFiles(new java.io.FileFilter() {
             @Override

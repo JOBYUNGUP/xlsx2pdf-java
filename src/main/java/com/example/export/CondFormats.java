@@ -34,9 +34,19 @@ import org.apache.xmlbeans.XmlCursor;
 /**
  * 조건부 서식: 셀 값/수식/상위 N/평균 등은 POI 평가기로 판정하고,
  * 색조·데이터 막대·아이콘 집합은 범위 값으로 직접 계산합니다 (Excel 2010 확장(x14) 정보 포함).
+  * <p>두 종류로 나눠 처리합니다.
+  * <ul>
+  * <li>차등 서식(dxf) 규칙 (셀 값 비교, 수식, 상위/하위 N, 평균 초과, 중복 값, 텍스트 포함 …): 조건이 맞으면
+  * 글꼴·채우기·테두리·표시 형식을 덮어씀. 판정은 POI ConditionalFormattingEvaluator에 맡김</li>
+  * <li>값 크기에 따른 규칙 (색조, 데이터 막대, 아이콘 집합): 범위 안 숫자들의 최솟값·최댓값·백분위수를 미리 구해
+  * 셀 값의 위치로 색·막대 길이·아이콘 번호를 계산</li>
+  * </ul>
+  * Excel 2010 이후 기능(막대 테두리·음수 색·축, 새 아이콘 집합, 사용자 지정 아이콘)은 시트의 extLst(x14) XML을
+  * 직접 읽습니다. 평가기가 실패하면 dxf 규칙은 건너뛰고 경고만 남깁니다.
  */
 final class CondFormats {
 
+    /** 시트 XML 이름공간 (extLst 찾기용) */
     private static final String MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
     /** 색조/막대/아이콘 규칙 하나 (범위 값 통계 포함) */
@@ -77,12 +87,17 @@ final class CondFormats {
     private final XSSFSheet sheet;
     private final CellValues values;
     private final Styles styles;
+    /** POI 조건부 서식 평가기 (만들 수 없으면 null) */
     private final ConditionalFormattingEvaluator evaluator;
+    /** 색조·막대·아이콘 규칙 */
     private final List<ScaleRule> scales = new ArrayList<ScaleRule>();
+    /** dxf 규칙이 걸린 범위 (이 밖의 셀은 평가기를 부르지 않아 빠름) */
     private final List<CellRangeAddress> dxfRegions = new ArrayList<CellRangeAddress>();
     private final ConversionReport report;
+    /** 평가기가 한 번 실패하면 이후 호출하지 않음 (같은 오류 반복 방지) */
     private boolean evaluatorBroken;
 
+    /** 시트의 조건부 서식 규칙을 읽고, 색조·막대·아이콘 규칙의 범위 통계를 미리 계산 */
     CondFormats(XSSFSheet sheet, CellValues values, Styles styles, ConversionReport report) {
         this.sheet = sheet;
         this.values = values;
@@ -219,12 +234,14 @@ final class CondFormats {
 
     // ------------------------------------------------------------------ 계산
 
+    /** 셀 숫자 값 (숫자가 아니면 null) */
     private Double number(int r, int c) {
         XSSFRow row = sheet.getRow(r);
         XSSFCell cell = row == null ? null : row.getCell(c);
         return values.numericValue(cell);
     }
 
+    /** 규칙 범위의 숫자를 모아 최솟값·최댓값·정렬 배열(백분위수용) 계산 (최대 100만 셀) */
     private void stats(ScaleRule s) {
         List<Double> list = new ArrayList<Double>();
         long count = 0;
@@ -252,6 +269,7 @@ final class CondFormats {
         s.max = s.sorted.length == 0 ? 0 : s.sorted[s.sorted.length - 1];
     }
 
+    /** 기준점(최소/최대/백분율/백분위수/숫자/수식)의 실제 값 */
     private double resolve(ScaleRule s, RangeType type, Double value, boolean isMax) {
         if (type == null) {
             return isMax ? s.max : s.min;
@@ -274,6 +292,7 @@ final class CondFormats {
         }
     }
 
+    /** 백분위수 (Excel PERCENTILE.INC와 같은 선형 보간, p: 0~1) */
     private static double percentile(double[] sorted, double p) {
         if (sorted.length == 0) {
             return 0;
@@ -284,6 +303,7 @@ final class CondFormats {
         return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
     }
 
+    /** 기준점의 숫자 값 (수식이면 숫자 상수 또는 셀 참조만 해석) */
     private Double thresholdValue(ConditionalFormattingThreshold t) {
         try {
             if (t.getValue() != null) {
@@ -309,6 +329,7 @@ final class CondFormats {
         }
     }
 
+    /** 색조: 값이 놓인 두 기준점 사이에서 두 색을 비율대로 섞음 (2색·3색) */
     private Color colorScale(ScaleRule s, double v) {
         ConditionalFormattingThreshold[] th = s.colorScale.getThresholds();
         org.apache.poi.ss.usermodel.Color[] cs = s.colorScale.getColors();
@@ -338,6 +359,7 @@ final class CondFormats {
         return colors[n - 1];
     }
 
+    /** 데이터 막대: 최소~최대 사이 값의 비율로 길이 계산 (음수·축 위치·최소/최대 길이 반영) */
     private CellLook.DataBar dataBar(ScaleRule s, double v) {
         XSSFDataBarFormatting b = s.bar;
         double lo = resolve(s, b.getMinThreshold().getRangeType(), thresholdValue(b.getMinThreshold()), false);
@@ -384,6 +406,7 @@ final class CondFormats {
         return d;
     }
 
+    /** 아이콘 번호: 기준점을 차례로 넘을 때마다 하나씩 올라감 (거꾸로 설정이면 뒤집음) */
     private CellLook.Icon icon(ScaleRule s, double v) {
         int n = s.iconCount;
         int idx = 0;
@@ -415,6 +438,7 @@ final class CondFormats {
 
     // ------------------------------------------------------------------ 영역
 
+    /** 셀이 범위들 중 하나에 들어가는지 */
     private static boolean inside(List<CellRangeAddress> regions, int r, int c) {
         for (CellRangeAddress a : regions) {
             if (a.isInRange(r, c)) {
@@ -424,6 +448,7 @@ final class CondFormats {
         return false;
     }
 
+    /** 범위 목록 → 비교용 문자열 (기본 규칙과 x14 확장 규칙을 범위로 짝지음) */
     private static String key(CellRangeAddress[] regions) {
         List<String> list = new ArrayList<String>();
         for (CellRangeAddress a : regions) {
@@ -447,6 +472,7 @@ final class CondFormats {
     private static final Pattern ATTR = Pattern.compile("([\\w:]+)=\"([^\"]*)\"");
     private static final Pattern ELEMENT_COLOR = Pattern.compile("<x14:(borderColor|negativeFillColor|axisColor)\\b([^>]*)/>");
 
+    /** 시트 extLst의 x14 조건부 서식 읽기 (데이터 막대 확장 정보, x14 전용 아이콘 집합) */
     private void readExtensions(Map<String, ExtBar> bars, List<ScaleRule> icons) {
         String xml;
         XmlCursor cur = sheet.getCTWorksheet().newCursor();
@@ -503,6 +529,7 @@ final class CondFormats {
         }
     }
 
+    /** x14:dataBar 요소 → 확장 정보 */
     private ExtBar extBar(String attrText, String body) {
         Map<String, String> a = attrs(attrText);
         ExtBar e = new ExtBar();
@@ -525,6 +552,7 @@ final class CondFormats {
         return e;
     }
 
+    /** x14:iconSet 요소 → 아이콘 규칙 (사용자 지정 아이콘 cfIcon 포함) */
     private ScaleRule extIcon(String attrText, String body) {
         Map<String, String> a = attrs(attrText);
         String set = a.containsKey("iconSet") ? a.get("iconSet") : "3TrafficLights1";
@@ -577,6 +605,7 @@ final class CondFormats {
         return s;
     }
 
+    /** x14 기준점 종류 문자열 → POI 상수 */
     private static RangeType rangeType(String t) {
         if (t == null) {
             return RangeType.PERCENT;
@@ -601,6 +630,7 @@ final class CondFormats {
         }
     }
 
+    /** 숫자 문자열 (틀리면 기본값) */
     private static float parse(String s, float d) {
         try {
             return s == null ? d : Float.parseFloat(s);
@@ -609,6 +639,7 @@ final class CondFormats {
         }
     }
 
+    /** 태그 글자 → 속성 맵 */
     private static Map<String, String> attrs(String text) {
         Map<String, String> m = new HashMap<String, String>();
         Matcher a = ATTR.matcher(text);

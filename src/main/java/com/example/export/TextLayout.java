@@ -3,6 +3,17 @@ package com.example.export;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 셀 글자 배치: 서식 있는 텍스트, 줄 바꿈(단어/한글 글자 단위), 글꼴 대체.
+ * <p>입력은 서식이 붙은 글자 조각({@link CellValues.Run}) 목록이고, 출력은 줄({@link Line}) 목록입니다.
+ * 줄마다 같은 서식·같은 글꼴 묶음끼리 합친 조각({@link Piece})과 폭·높이를 담습니다.
+ * <ul>
+ * <li>글자 폭은 {@link DocFonts}의 실제 글꼴 글자 폭으로 계산하므로 PDF에 그려지는 폭과 같습니다.</li>
+ * <li>줄 바꿈: 영문은 공백·하이픈 뒤에서, 한중일 글자는 글자마다 나눌 수 있고, 닫는 문장 부호는 줄 첫머리에 오지 않게 함.
+ * 한 단어가 줄보다 길면 글자 단위로 자름.</li>
+ * <li>셀 줄 높이는 Excel 측정값({@link ExcelLineMetrics})을 씀 (글꼴 수치로 계산하면 1~2px씩 어긋남).</li>
+ * </ul>
+ */
 /** 셀 글자 배치: 서식 있는 텍스트, 줄바꿈(단어/한글 글자 단위), 글꼴 대체 */
 final class TextLayout {
 
@@ -21,6 +32,7 @@ final class TextLayout {
         }
     }
 
+    /** 배치된 한 줄 (폭·윗부분·아랫부분은 pt) */
     static final class Line {
         final List<Piece> pieces = new ArrayList<Piece>();
         float width;
@@ -45,16 +57,19 @@ final class TextLayout {
         }
     }
 
+    /** 변환 1건의 PDF 글꼴 모음 */
     private final DocFonts fonts;
 
     TextLayout(DocFonts fonts) {
         this.fonts = fonts;
     }
 
+    /** 서식에 맞는 글꼴 목록 (첫 글꼴에 없는 글자는 다음 글꼴로 대체) */
     DocFonts.Font[] chain(TextStyle s) {
         return fonts.chain(s.family, s.bold, s.italic);
     }
 
+    /** 글자 폭 (pt) */
     float width(String text, TextStyle s, float scale) {
         return DocFonts.width(chain(s), text) * s.size * scale;
     }
@@ -179,6 +194,7 @@ final class TextLayout {
         return lines;
     }
 
+    /** 줄에 조각 추가 (바로 앞 조각과 서식이 같으면 합쳐서 PDF 글자 명령 수를 줄임) */
     private static void add(Line line, String text, TextStyle st, DocFonts.Font[] ch, float w, float size) {
         TextStyle sized = st;
         if (Math.abs(size - st.size) > 0.001f) {
@@ -199,6 +215,7 @@ final class TextLayout {
         touch(line, ch, size);
     }
 
+    /** 서식 값이 모두 같은지 */
     private static boolean sameStyle(TextStyle a, TextStyle b) {
         return eq(a.family, b.family) && a.size == b.size && a.bold == b.bold && a.italic == b.italic
                 && a.strike == b.strike && a.underline == b.underline && a.offset == b.offset && eq(a.color, b.color)
@@ -209,6 +226,7 @@ final class TextLayout {
         return a == null ? b == null : a.equals(b);
     }
 
+    /** 줄의 윗부분·아랫부분 높이를 이 글꼴 크기만큼 늘림 */
     private static void touch(Line line, DocFonts.Font[] ch, float size) {
         if (ch.length == 0) {
             return;
@@ -217,6 +235,7 @@ final class TextLayout {
         line.descent = Math.max(line.descent, ch[0].descent * size);
     }
 
+    /** 줄 끝 공백 제거 (Excel은 줄 바꿈 위치의 공백을 폭에 넣지 않음: 가운데·오른쪽 맞춤이 어긋나지 않게) */
     private static void trimTrailingSpace(Line line) {
         if (line.pieces.isEmpty()) {
             return;
@@ -247,6 +266,7 @@ final class TextLayout {
         }
     }
 
+    /** 줄을 균등 분할 단위로 나눔 (공백은 단위에 넣지 않음) */
     static List<Unit> units(Line line) {
         List<Unit> out = new ArrayList<Unit>();
         for (Piece p : line.pieces) {
@@ -310,16 +330,19 @@ final class TextLayout {
         return i;
     }
 
+    /** 한글(음절·자모·호환 자모), 한자, 가나, 전각 문자, 한중일 문장 부호 */
     private static boolean isCjk(int cp) {
         return (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0x3130 && cp <= 0x318F)
                 || (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0xFF00 && cp <= 0xFFEF)
                 || (cp >= 0x3000 && cp <= 0x303F);
     }
 
+    /** 줄 첫머리에 오면 안 되는 닫는 문장 부호 (금칙 처리) */
     private static boolean isClosing(char c) {
         return ".,!?)]}:;、。」』），．".indexOf(c) >= 0;
     }
 
+    /** 조각 서식에 빠진 글꼴·색을 셀 기본 서식으로 채움 */
     static TextStyle merge(TextStyle base, TextStyle run) {
         TextStyle s = run.copy();
         if (s.family == null) {

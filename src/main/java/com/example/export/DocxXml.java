@@ -74,6 +74,7 @@ final class DocxXml {
         return n != null && n.getNodeType() == Node.ELEMENT_NODE && local.equals(name(n)) && prefix.equals(px(n));
     }
 
+    /** 자식 요소 목록 (null이면 빈 목록) */
     static List<Element> children(Element e) {
         List<Element> out = new ArrayList<Element>();
         if (e == null) {
@@ -87,6 +88,7 @@ final class DocxXml {
         return out;
     }
 
+    /** 이름이 같은 자식 요소들 (접두어는 DocxXml이 통일한 것) */
     static List<Element> children(Element e, String prefix, String local) {
         List<Element> out = new ArrayList<Element>();
         if (e == null) {
@@ -100,6 +102,7 @@ final class DocxXml {
         return out;
     }
 
+    /** 이름이 같은 첫 자식 요소 */
     static Element child(Element e, String prefix, String local) {
         if (e == null) {
             return null;
@@ -130,6 +133,7 @@ final class DocxXml {
         return descendant(e, prefix, local, 0);
     }
 
+    /** 재귀 검색 (깊이 40 제한: 비정상적으로 깊은 XML로 스택이 넘치지 않게) */
     private static Element descendant(Element e, String prefix, String local, int depth) {
         if (e == null || depth > 40) {
             return null;
@@ -218,6 +222,7 @@ final class DocxXml {
         }
     }
 
+    /** 정수 문자열 (틀리면 기본값) */
     static long longValue(String s, long def) {
         if (s == null) {
             return def;
@@ -294,6 +299,7 @@ final class DocxXml {
         return sb.toString();
     }
 
+    /** 글자 모으기 (깊이 40, 10만 자 제한) */
     private static void text(Node n, StringBuilder sb, int depth) {
         if (depth > 40 || sb.length() > 100000) {
             return;

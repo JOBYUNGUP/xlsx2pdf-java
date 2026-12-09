@@ -4,7 +4,16 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
-/** 변환 1건 동안 공유하는 객체 */
+/**
+ * 엑셀 변환 1건 동안 공유하는 객체 묶음.
+ * <p>변환기({@link XlsxToPdfConverter})가 통합 문서마다 하나 만들어 쪽 나누기·셀 그리기·차트 그리기에 넘깁니다.
+ * 설정, 보고서, 글꼴, 색·서식 해석기와 함께 다음을 관리합니다.
+ * <ul>
+ * <li>제한: 처리 시간 마감 시각({@link #check()}), 남은 셀 수({@link #useCells(long)}), 그림 수</li>
+ * <li>엑셀 격자 기준값: 열 너비 1자의 폭(maxDigitWidth), 기본 행 높이, 인쇄 해상도에서의 보정 배율</li>
+ * </ul>
+ * 스레드 하나에서만 사용합니다.
+ */
 final class Context {
 
     final ConversionOptions options;
@@ -16,18 +25,30 @@ final class Context {
     final Styles styles;
     final CellValues values;
     final TextLayout layout;
+    /**
+     * 기본 글꼴 숫자 '0'~'9' 중 가장 넓은 폭 (px, 96dpi 정수).
+     * 엑셀 열 너비 단위 "1자" = 이 폭이므로 열 너비를 pt로 바꿀 때 기준이 됨 (Calibri 11pt = 7px)
+     */
     final float maxDigitWidth;
+    /** 높이를 지정하지 않은 행의 기본 높이 (pt, 화면 기준) */
     final float defaultRowHeightPt;
     /** 인쇄(600dpi)에서 열 너비 1자의 픽셀 수: 기본 글꼴 숫자 폭 × 인쇄 글꼴 크기(px) 반올림 (Excel 측정) */
     final int printCharPx600;
     /** 인쇄 행 높이 배율: 인쇄 기본 행 높이 / 화면 기본 행 높이 (Excel 측정) */
     final float printRowFactor;
+    /** 통합 문서 기본 글꼴 (글꼴 0번, 보통 "표준" 스타일 글꼴) */
     final TextStyle defaultFont;
+    /** 변환을 끝내야 하는 시각 (System.currentTimeMillis 기준) */
     final long deadline;
+    /** 아직 출력할 수 있는 셀 수 (0보다 작아지면 제한 초과) */
     long cellBudget;
+    /** 지금까지 그린 그림 수 (maxImages 제한용) */
     int imageCount;
 
-    /** 글꼴 이름 → {숫자 폭/em, (winAscent+winDescent)/em} */
+    /**
+     * 서버에 없을 수 있는 대표 글꼴의 실제 치수: 글꼴 이름 → {숫자 폭/em, (winAscent+winDescent)/em}.
+     * 원본 글꼴 파일에서 잰 값으로, 대체 글꼴로 그리더라도 열 너비·행 높이 격자는 Excel과 같게 유지하려고 씀.
+     */
     private static final java.util.Map<String, float[]> KNOWN_METRICS = new java.util.HashMap<String, float[]>();
 
     static {
@@ -41,6 +62,7 @@ final class Context {
         KNOWN_METRICS.put("cambria", new float[] {0.5562f, 1.1724f});
     }
 
+    /** 엑셀 변환용 (통합 문서 테마 색 사용) */
     Context(ConversionOptions options, ConversionReport report, XSSFWorkbook wb, PDDocument doc, DocFonts fonts) {
         this(options, report, wb, doc, fonts, null);
     }
@@ -98,12 +120,14 @@ final class Context {
         this.printRowFactor = screen600 > 0 ? p600 / screen600 : 1f;
     }
 
+    /** 시간 제한 확인: 긴 반복(행·셀·쪽) 안에서 자주 호출 */
     void check() throws ConversionLimitException {
         if (System.currentTimeMillis() > deadline) {
             throw new ConversionLimitException("변환 시간이 제한(" + options.getTimeoutSeconds() + "초)을 초과했습니다.");
         }
     }
 
+    /** 셀 n개를 출력에 쓴 것으로 기록 (메모리·시간 폭주 방지) */
     void useCells(long n) throws ConversionLimitException {
         cellBudget -= n;
         if (cellBudget < 0) {

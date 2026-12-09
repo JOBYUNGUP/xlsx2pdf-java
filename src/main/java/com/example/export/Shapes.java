@@ -7,17 +7,34 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * 엑셀 도형(사각형, 둥근 사각형, 타원, 삼각형, 마름모, 평행사변형, 육각형, 화살표, 선·연결선, 텍스트 상자) 그리기.
+ * <p>도형 모양은 미리 정의된 이름(prstGeom prst)으로 저장되며, 자주 쓰는 모양만 직접 그립니다.
+ * 모르는 모양은 사각형으로 근사합니다 (README "알려진 한계" 참고).
+ * <p>채우기·선 색은 도형 서식(spPr)이 우선이고, 없으면 도형 스타일(style의 fillRef·lnRef·fontRef) 색을 씁니다.
+ * 글자는 단락(a:p)·조각(a:r) 단위로 읽어 안쪽 여백(lIns 등)·세로 맞춤을 반영해 그립니다.
+ */
 /** 도형(사각형, 타원, 화살표, 선, 텍스트 상자) 그리기 */
 final class Shapes {
 
+    /** 단락 (&lt;a:p&gt;…&lt;/a:p&gt; 또는 빈 단락) */
     private static final Pattern PARA = Pattern.compile("<a:p>(.*?)</a:p>|<a:p\\b[^>]*>(.*?)</a:p>|<a:p/>", Pattern.DOTALL);
+    /** 글자 조각(a:r), 필드(a:fld, 쪽 번호 등), 줄 바꿈(a:br) */
     private static final Pattern RUN = Pattern.compile("<a:(r|fld)\\b[^>]*>(.*?)</a:\\1>|<a:br\\b[^>]*/?>(?:</a:br>)?",
             Pattern.DOTALL);
+    /** 조각 안의 글자 */
     private static final Pattern TEXT = Pattern.compile("<a:t>(.*?)</a:t>|<a:t/>", Pattern.DOTALL);
 
     private Shapes() {
     }
 
+    /**
+     * 도형 하나 그리기.
+     *
+     * @param it    도형 (XML 포함)
+     * @param x     쪽 좌표 사각형 (pt, 인쇄 배율 적용 후)
+     * @param scale 인쇄 배율 (선 굵기·글자 크기·여백에 적용)
+     */
     static void draw(Canvas g, Context ctx, Drawings.Item it, float x, float top, float w, float h, float scale)
             throws IOException {
         String xml = it.xml;
@@ -72,6 +89,7 @@ final class Shapes {
         }
     }
 
+    /** 모양 이름에 따라 윤곽을 그림 (fill/stroke가 null이면 그 부분 생략) */
     private static void geometry(Canvas g, Context ctx, String prst, float x, float top, float w, float h, Color fill,
             Color stroke, float lw, Drawings.Item it) throws IOException {
         switch (prst) {
@@ -153,6 +171,7 @@ final class Shapes {
         }
     }
 
+    /** 다각형 채우기 + 테두리 */
     private static void poly(Canvas g, float[] xs, float[] ys, Color fill, Color stroke, float lw) throws IOException {
         if (fill != null) {
             g.fillPolygon(xs, ys, fill);
@@ -162,6 +181,7 @@ final class Shapes {
         }
     }
 
+    /** 블록 화살표 (dir: 0 오른쪽, 180 왼쪽, 90 아래, 270 위) */
     private static void arrowShape(Canvas g, float x, float top, float w, float h, int dir, Color fill, Color stroke,
             float lw) throws IOException {
         float[] xs;
@@ -192,6 +212,7 @@ final class Shapes {
         poly(g, xs, ys, fill, stroke, lw);
     }
 
+    /** 선 끝 화살촉 ((x1,y1) → (x2,y2) 방향, 끝점에 삼각형) */
     private static void arrowHead(Canvas g, float x1, float y1, float x2, float y2, Color c, float lw) throws IOException {
         double a = Math.atan2(y2 - y1, x2 - x1);
         float len = Math.max(4, lw * 4);
@@ -202,12 +223,14 @@ final class Shapes {
 
     // ------------------------------------------------------------------ 글자
 
+    /** 글자 조각 하나 (br이면 줄 바꿈) */
     private static final class TRun {
         String text;
         TextStyle style;
         boolean br;
     }
 
+    /** 도형 안 글자: 단락별 맞춤, 자동 줄 바꿈, 세로 맞춤(anchor) 반영 */
     private static void text(Canvas g, Context ctx, String tx, float x, float top, float w, float h, float scale,
             Color defaultColor) throws IOException {
         String bodyPr = Dml.block(tx, "a:bodyPr");
@@ -282,6 +305,7 @@ final class Shapes {
         g.restore();
     }
 
+    /** 조각 서식(rPr: 크기 sz 1/100pt, 굵게 b, 기울임 i, 색, 글꼴 latin/ea) → 글자 서식 */
     private static TextStyle style(Context ctx, String rPr, Color defaultColor) {
         TextStyle s = ctx.defaultFont.copy();
         s.color = defaultColor != null ? defaultColor : Color.BLACK;
@@ -312,6 +336,7 @@ final class Shapes {
         return s;
     }
 
+    /** 글상자 안쪽 여백 (EMU → pt, 지정이 없으면 기본값) */
     private static float ins(String bodyPr, String name, int def) {
         String v = bodyPr == null ? null : Dml.attr(bodyPr.substring(0, bodyPr.indexOf('>') + 1), name);
         try {

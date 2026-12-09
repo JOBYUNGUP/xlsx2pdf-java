@@ -17,37 +17,58 @@ import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTSheetFormatPr;
 /**
  * 시트의 기하 정보 (열 너비, 행 높이, 병합, 사용 범위).
  * 크기는 모두 pt (Excel 화면 96dpi 픽셀 × 0.75).
+  * <p>엑셀 열 너비는 "기본 글꼴 숫자 몇 자" 단위로 저장되므로 기본 글꼴의 숫자 폭(mdw, px)으로 픽셀로 바꿉니다
+  * ({@link #widthToPx}: Excel 공식 = floor((256 × 너비 + floor(128 / mdw)) / 256 × mdw)).
+  * <p>인쇄 모드(print)에서는 Excel 인쇄처럼 열 너비·행 높이를 프린터 해상도(600dpi) 글꼴 크기로 다시 계산합니다.
+  * 그래서 같은 시트라도 화면 크기와 인쇄 크기가 조금 다르며, 쪽 나누기가 Excel과 같아지려면 이 보정이 필요합니다.
+  * <p>높이가 저장되지 않은 행은 내용(줄 바꿈, 회전, 큰 글꼴)에 맞춰 자동 높이를 계산하고 캐시합니다.
+  * 병합 영역은 셀 위치로 바로 찾도록 색인하며, 아주 큰 병합 영역은 목록으로 따로 둡니다.
  */
 final class SheetModel {
 
+    /** 엑셀 최대 열 번호 (XFD, 0부터) */
     static final int MAX_COL = 16383;
+    /** 엑셀 최대 행 번호 (0부터) */
     static final int MAX_ROW = 1048575;
+    /** 화면 1px = 0.75pt (96dpi) */
     private static final float PX = 0.75f;
 
+    /** 원본 시트 */
     final XSSFSheet sheet;
     final Context ctx;
+    /** 시트의 표(목록) 스타일 */
     final TableStyles tables;
+    /** 시트의 조건부 서식 */
     final CondFormats condFormats;
     final float mdw; // 기본 글꼴의 최대 숫자 폭 (px)
 
+    /** 열 너비 (pt, 인쇄 모드면 인쇄 너비, 숨긴 열은 0) */
     private final float[] colWidth = new float[MAX_COL + 1];
     /** 화면 열 너비 (자동 행 높이 계산용, 인쇄 모드에서도 Excel은 화면 기준으로 계산) */
     private final float[] screenColWidth;
     /** 인쇄 모드: Excel 인쇄처럼 열 너비·행 높이를 프린터 기준으로 다시 계산 */
     final boolean print;
     private float[] colStart; // 누적
+    /** 계산한 행 높이 캐시 (pt) */
     private final Map<Integer, Float> rowHeight = new HashMap<Integer, Float>();
+    /** 행 시작 위치 누적 (필요한 만큼 늘려 가며 계산) */
     private float[] rowStart = new float[0];
+    /** 시트 기본 행 높이 (pt) */
     private final float defaultRowHeight;
+    /** 내용 없는 행을 모두 숨김 (zeroHeight 시트 설정) */
     private final boolean defaultRowsHidden;
 
+    /** 셀 위치 → 병합 영역 (작은 병합 영역만) */
     private final Map<Long, CellRangeAddress> merged = new HashMap<Long, CellRangeAddress>();
+    /** 셀 수가 많은 병합 영역 (셀마다 색인하면 메모리가 커지므로 목록으로 검사) */
     private final List<CellRangeAddress> largeMerged = new ArrayList<CellRangeAddress>();
 
+    /** 화면 기준 모델 (HTML 변환용) */
     SheetModel(XSSFSheet sheet, Context ctx) {
         this(sheet, ctx, false);
     }
 
+    /** @param print true면 인쇄 기준 열 너비·행 높이 (PDF 변환용) */
     SheetModel(XSSFSheet sheet, Context ctx, boolean print) {
         this.sheet = sheet;
         this.print = print;
@@ -133,12 +154,14 @@ final class SheetModel {
         return (float) Math.max(0, px);
     }
 
+    /** (행, 열) → 맵 키 */
     static long key(int r, int c) {
         return ((long) r << 16) | c;
     }
 
     // ------------------------------------------------------------------ 열
 
+    /** 열 너비 (pt) */
     float colWidth(int c) {
         return c < 0 || c > MAX_COL ? 0 : colWidth[c];
     }
@@ -156,6 +179,7 @@ final class SheetModel {
 
     // ------------------------------------------------------------------ 행
 
+    /** 행 높이 (pt, 숨긴 행은 0) */
     float rowHeight(int r) {
         Float h = rowHeight.get(r);
         if (h != null) {
@@ -170,6 +194,7 @@ final class SheetModel {
         return v;
     }
 
+    /** 행 시작 위치 (시트 위쪽 기준 pt) */
     float rowY(int r) {
         if (r >= rowStart.length - 1) {
             int n = Math.min(MAX_ROW + 2, Math.max(r + 2, rowStart.length * 2));
@@ -186,6 +211,10 @@ final class SheetModel {
         return rowStart[Math.max(0, r)];
     }
 
+    /**
+     * 행 높이 계산: 숨김 → 0, 저장된 높이(ht) → 그대로, 없으면 셀 내용에 맞춘 자동 높이.
+     * 자동 높이 = 셀마다 필요한 높이의 최댓값 (여러 행 병합 셀은 제외, Excel 최대 409.5pt).
+     */
     private float computeRowHeight(int r) {
         XSSFRow row = sheet.getRow(r);
         if (row == null) {
@@ -254,6 +283,7 @@ final class SheetModel {
 
     // ------------------------------------------------------------------ 병합
 
+    /** 셀이 속한 병합 영역 (없으면 null) */
     CellRangeAddress mergedAt(int r, int c) {
         CellRangeAddress m = merged.get(key(r, c));
         if (m != null || largeMerged.isEmpty()) {
@@ -350,6 +380,7 @@ final class SheetModel {
         return new CellRangeAddress(0, Math.min(lastRow, MAX_ROW), 0, Math.min(lastCol, MAX_COL));
     }
 
+    /** 시트 x 위치(pt)가 있는 열 (이진 검색) */
     int colAt(float x) {
         int lo = 0;
         int hi = MAX_COL;
@@ -364,6 +395,7 @@ final class SheetModel {
         return lo;
     }
 
+    /** 시트 y 위치(pt)가 있는 행 */
     int rowAt(float y) {
         int r = 0;
         while (r < MAX_ROW && rowY(r + 1) <= y) {

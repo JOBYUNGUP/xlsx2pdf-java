@@ -19,6 +19,7 @@ final class DocxModel {
     abstract static class Block {
     }
 
+    /** 문단: 문단 속성, 글자 조각들, 번호 */
     static final class Para extends Block {
         DocxProps.ParaProps pp;
         /** 문단 기호 글자 속성 (빈 문단 높이, 번호 글자 바탕) */
@@ -42,6 +43,7 @@ final class DocxModel {
         final List<Row> rows = new ArrayList<Row>();
     }
 
+    /** 표의 행: 셀, 높이(규칙: 최소/정확히), 머리글 행 반복, 쪽 나눔 금지 */
     static final class Row {
         final List<Cell> cells = new ArrayList<Cell>();
         float height;
@@ -52,6 +54,7 @@ final class DocxModel {
         int gridAfter;
     }
 
+    /** 표의 셀: 안의 블록(문단·표), 격자 위치·병합, 테두리·음영·여백·세로 맞춤 */
     static final class Cell {
         final List<Block> blocks = new ArrayList<Block>();
         int col;          // 시작 격자 열
@@ -119,6 +122,7 @@ final class DocxModel {
 
     // ------------------------------------------------------------------ 그림·도형
 
+    /** 그림 데이터 (형식과 화소 크기) */
     static final class Image {
         byte[] data;
         String kind;      // png, jpeg, gif, bmp, tiff, emf, wmf
@@ -130,6 +134,7 @@ final class DocxModel {
         float cropB;
     }
 
+    /** 도형 (모양, 채우기, 선, 글상자 내용) */
     static final class Shape {
         String geom = "rect";
         Color fill;          // null 없음
@@ -157,6 +162,7 @@ final class DocxModel {
         float tailLen = 3;
     }
 
+    /** 그림·도형·차트·그룹 개체 (크기, 줄 안/떠 있음, 위치 기준, 텍스트 배치) */
     static final class Drawing {
         float w;
         float h;
@@ -191,6 +197,7 @@ final class DocxModel {
 
     // ------------------------------------------------------------------ 구역
 
+    /** 구역: 용지 크기·방향, 여백, 머리글·바닥글, 단, 구역 시작 종류 */
     static final class Section {
         float pageW = 595.3f;
         float pageH = 841.9f;

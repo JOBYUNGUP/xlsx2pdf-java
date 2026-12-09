@@ -12,6 +12,7 @@ public final class HtmlTool {
     private HtmlTool() {
     }
 
+    /** 사용법은 클래스 주석 참고 */
     public static void main(String[] args) throws Exception {
         java.util.logging.Logger.getLogger("org.apache.fontbox").setLevel(java.util.logging.Level.SEVERE);
         java.util.logging.Logger.getLogger("org.apache.pdfbox").setLevel(java.util.logging.Level.SEVERE);

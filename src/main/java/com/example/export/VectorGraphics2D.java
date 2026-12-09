@@ -154,6 +154,7 @@ abstract class VectorGraphics2D extends Graphics2D {
 
     // ------------------------------------------------------------------ 도형
 
+    /** 도형 선 그리기 (BasicStroke가 아니면 선 모양을 채우기 도형으로 바꿔 채움) */
     @Override
     public void draw(Shape s) {
         if (s == null) {
@@ -166,6 +167,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         }
     }
 
+    /** 도형 채우기 (그림 채우기 같은 사용자 정의 칠은 CustomFill에 맡김) */
     @Override
     public void fill(Shape s) {
         if (s == null) {
@@ -198,6 +200,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         draw(new Rectangle(x, y, width, height));
     }
 
+    /** 배경색으로 사각형 채우기 */
     @Override
     public void clearRect(int x, int y, int width, int height) {
         Paint p = paint;
@@ -254,6 +257,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         fill(poly(xPoints, yPoints, nPoints, true));
     }
 
+    /** 정수 좌표 목록 → 경로 (close면 닫음) */
     private static Shape poly(int[] xs, int[] ys, int n, boolean close) {
         Path2D.Float p = new Path2D.Float();
         for (int i = 0; i < n; i++) {
@@ -315,6 +319,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         return drawImage(img, AffineTransform.getTranslateInstance(x, y), observer);
     }
 
+    /** 그림을 사각형에 맞춰 그림 */
     @Override
     public boolean drawImage(Image img, int x, int y, int width, int height, ImageObserver observer) {
         BufferedImage bi = toBuffered(img);
@@ -337,6 +342,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         return drawImage(img, x, y, width, height, observer);
     }
 
+    /** 그림의 일부(sx1..sx2, sy1..sy2)를 대상 사각형에 그림 */
     @Override
     public boolean drawImage(Image img, int dx1, int dy1, int dx2, int dy2, int sx1, int sy1, int sx2, int sy2,
             ImageObserver observer) {
@@ -364,6 +370,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         return drawImage(img, dx1, dy1, dx2, dy2, sx1, sy1, sx2, sy2, observer);
     }
 
+    /** AWT 그림 → BufferedImage (이미 그렇다면 그대로) */
     static BufferedImage toBuffered(Object img) {
         if (img instanceof BufferedImage) {
             return (BufferedImage) img;
@@ -399,6 +406,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         drawString(str, (float) x, (float) y);
     }
 
+    /** 문자열을 현재 글꼴·색으로 (AttributedString 경로로 통일) */
     @Override
     public void drawString(String str, float x, float y) {
         if (str == null || str.isEmpty()) {
@@ -459,6 +467,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         }
     }
 
+    /** 오른쪽→왼쪽 글자(아랍어·히브리어)가 있는지 (있으면 글자 대신 글자 모양(외곽선)으로 그림) */
     private static boolean hasRtl(String s) {
         for (int i = 0; i < s.length(); i++) {
             byte d = Character.getDirectionality(s.charAt(i));
@@ -469,6 +478,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         return false;
     }
 
+    /** 같은 서식 구간 하나를 글자 조각으로 (글꼴·크기·굵게·색·밑줄·취소선·링크 해석) */
     private void run(TextLayout tl, String text, int s, int e, Map<AttributedCharacterIterator.Attribute, Object> attrs,
             float x, float y) {
         Font f = fontOf(attrs);
@@ -570,6 +580,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         }
     }
 
+    /** 글자 조각을 하위 클래스로 넘김 (현재 변환·자르기·투명도 포함) */
     private void emit(String s, float x, float base, Font f, boolean bold, boolean italic, float size, Paint p,
             float width, float ascent, float descent, String href) {
         TextPiece t = new TextPiece();
@@ -595,6 +606,7 @@ abstract class VectorGraphics2D extends Graphics2D {
     /** 단어별 조각을 내보내는 중 */
     private boolean emittingWord;
 
+    /** 줄 안 i번째 글자의 x 위치 */
     private static float caret(TextLayout tl, int i) {
         if (i <= 0) {
             return tl.getCaretInfo(TextHitInfo.leading(0))[0];
@@ -657,6 +669,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         return FRC;
     }
 
+    /** 글꼴 치수 (임시 그림의 Graphics에서 얻음) */
     @Override
     public FontMetrics getFontMetrics(Font f) {
         Graphics2D g = SCRATCH.createGraphics();
@@ -839,6 +852,7 @@ abstract class VectorGraphics2D extends Graphics2D {
 
     // ------------------------------------------------------------------ 자르기
 
+    /** 현재 자르기 영역 (사용자 좌표로 되돌려 줌) */
     @Override
     public Shape getClip() {
         if (clip == null) {
@@ -872,6 +886,7 @@ abstract class VectorGraphics2D extends Graphics2D {
         clip = s == null ? null : transform.createTransformedShape(s);
     }
 
+    /** 자르기 영역을 교집합으로 줄임 (둘 다 사각형이면 사각형 교집합으로 빠르게) */
     @Override
     public void clip(Shape s) {
         if (s == null) {

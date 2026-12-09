@@ -3,15 +3,22 @@ package com.example.export;
 import java.awt.Color;
 import java.io.IOException;
 
-/** 조건부 서식 아이콘 집합 (벡터로 직접 그림). 번호 0이 가장 낮은 값 */
+/**
+ * 조건부 서식 아이콘 집합을 벡터 도형으로 직접 그림.
+ * <p>엑셀의 아이콘은 그림 파일이 아니라 프로그램 안에 들어 있으므로, 모양(화살표, 신호등, 깃발, 별, 막대 등)을
+ * 비슷한 색·비율의 도형으로 다시 그립니다. 번호 0이 가장 낮은 값(보통 빨강·아래 화살표)입니다.
+ * 이름의 첫 글자가 아이콘 수(3~5)입니다.
+ */
 final class Icons {
 
+    /** 지원하는 아이콘 집합 이름 (엑셀 iconSet 속성 값) */
     static final String[] NAMES = {
         "3Arrows", "3ArrowsGray", "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs", "3Symbols", "3Symbols2",
         "4Arrows", "4ArrowsGray", "4RedToBlack", "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating",
         "5Quarters", "3Stars", "3Triangles", "5Boxes"
     };
 
+    // 엑셀 아이콘 색에 가까운 값
     private static final Color RED = new Color(0xE6, 0x4B, 0x3C);
     private static final Color YELLOW = new Color(0xF5, 0xC1, 0x3B);
     private static final Color GREEN = new Color(0x3A, 0xA6, 0x55);
@@ -25,6 +32,7 @@ final class Icons {
     private Icons() {
     }
 
+    /** 집합의 아이콘 수 (이름 첫 글자), 모르는 이름이면 0 */
     static int count(String set) {
         if (set == null || set.isEmpty()) {
             return 0;
@@ -105,7 +113,7 @@ final class Icons {
         }
     }
 
-    /** 방향: 0=위, 90=오른쪽, 180=아래 */
+    /** 화살표 (방향: 0=위, 90=오른쪽, 180=아래), 위쪽 화살표 꼭짓점을 회전해 그림 */
     private static void arrow(Canvas g, float cx, float cy, float s, double deg, Color c) throws IOException {
         float h = s * 0.9f;
         float[][] pts = {
@@ -122,12 +130,14 @@ final class Icons {
         g.fillPolygon(xs, ys, c);
     }
 
+    /** 깃발 (검은 깃대 + 삼각형 깃발) */
     private static void flag(Canvas g, float x, float top, float s, Color c) throws IOException {
         g.line(x + s * 0.25f, top + s * 0.08f, x + s * 0.25f, top + s * 0.95f, BLACK, s * 0.07f, null);
         g.fillPolygon(new float[] {x + s * 0.28f, x + s * 0.9f, x + s * 0.28f},
                 new float[] {top + s * 0.08f, top + s * 0.3f, top + s * 0.55f}, c);
     }
 
+    /** 신호등 원 (box면 검은 둥근 상자 안에) */
     private static void light(Canvas g, float cx, float cy, float s, Color c, boolean box) throws IOException {
         if (box) {
             g.roundRect(cx - s / 2, cy - s / 2, s, s, s * 0.2f, BLACK, null, 0);
@@ -136,6 +146,7 @@ final class Icons {
         g.ellipse(cx - r, cy - r, r * 2, r * 2, c, Colors.mix(c, Color.BLACK, 0.3f), s * 0.04f);
     }
 
+    /** 표지판: 0 빨강 마름모, 1 노랑 삼각형, 2 초록 원 */
     private static void sign(Canvas g, float cx, float cy, float s, int idx) throws IOException {
         float r = s * 0.46f;
         if (idx == 0) {
@@ -147,6 +158,7 @@ final class Icons {
         }
     }
 
+    /** 기호: 0 X, 1 !, 2 체크 (circled면 색 원 안에 흰 기호) */
     private static void symbol(Canvas g, float cx, float cy, float s, int idx, boolean circled) throws IOException {
         float r = s * 0.45f;
         Color c = idx == 0 ? RED : idx == 1 ? YELLOW : GREEN;
@@ -168,6 +180,7 @@ final class Icons {
         }
     }
 
+    /** 등급 막대 (점점 높아지는 total개 중 filled개를 파랑으로) */
     private static void bars(Canvas g, float x, float top, float s, int filled, int total) throws IOException {
         float bw = s / (total * 1.6f);
         for (int i = 0; i < total; i++) {
@@ -177,6 +190,7 @@ final class Icons {
         }
     }
 
+    /** 4분할 원 (idx/4만큼 검게 채움) */
     private static void quarters(Canvas g, float cx, float cy, float s, int idx) throws IOException {
         float r = s * 0.44f;
         g.ellipse(cx - r, cy - r, r * 2, r * 2, Color.WHITE, BLACK, s * 0.06f);
@@ -187,6 +201,7 @@ final class Icons {
         }
     }
 
+    /** 별: 0 빈 별, 1 왼쪽 반만 채운 별, 2 꽉 찬 별 */
     private static void star(Canvas g, float cx, float cy, float s, int idx) throws IOException {
         float r = s * 0.5f;
         float ri = r * 0.42f;
@@ -208,6 +223,7 @@ final class Icons {
         g.polyline(xs, ys, GOLD, s * 0.05f, true);
     }
 
+    /** 0 빨강 아래 삼각형, 1 노랑 대시, 2 초록 위 삼각형 */
     private static void triangle(Canvas g, float cx, float cy, float s, int idx) throws IOException {
         float r = s * 0.4f;
         if (idx == 0) {
@@ -219,6 +235,7 @@ final class Icons {
         }
     }
 
+    /** 2×2 상자 (idx칸을 파랑으로) */
     private static void boxes(Canvas g, float x, float top, float s, int idx) throws IOException {
         float b = s * 0.42f;
         float gap = s * 0.08f;
