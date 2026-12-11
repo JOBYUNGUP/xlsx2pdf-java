@@ -20,15 +20,24 @@
   - 차트·도형처럼 경량판에 없을 수 있는 부분은 XML 문자열/DOM으로 직접 읽음 (ChartPainter, Shapes, Dml 참고)
   - XML 접두어는 파일마다 다르므로 `Drawings.xml(...)`로 접두어를 통일한 뒤 해석
 - **보안 우선**
-  - 모든 입력은 XlsxSanitizer를 먼저 통과 (검사를 약하게 만드는 변경은 하지 말 것)
+  - 모든 입력은 OoxmlSanitizer를 먼저 통과 (검사를 약하게 만드는 변경은 하지 말 것)
   - XML 파서는 DOCTYPE/외부 개체 금지 설정 필수
   - 네트워크·임의 파일 접근 금지, 글꼴은 설정된 폴더에서만 읽음
   - 쪽 수·셀 수·시간·그림 크기 제한을 우회하는 경로를 만들지 말 것
 - 사용자에게 보여 줄 예외 메시지는 한국어, 내부 정보(경로·스택) 노출 금지
 
 ## 코드 규칙
-- 패키지: `com.example.export` (공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, XlsxSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter, PptxConverter, DocxConverter, PdfConverter, FieldLocator, DocumentValueReader, DocumentFiller, OutputOptions, ProvenanceInfo, PdfOcrProvider)
-- 나머지 클래스는 package-private 유지
+- 패키지: `com.samsung.docgen` 아래 하위 패키지 (README 1장 표 참고)
+  - `core`: ConversionOptions, ConversionReport, XlsxSecurityException, ConversionLimitException, OutputOptions, ProvenanceInfo, OfficeOutput, PdfOutput
+  - `security`: OoxmlSanitizer(xlsx·docx·pptx), PdfSanitizer
+  - `convert.xlsx`(XlsxToPdfConverter = 변환 공통 실행기·제한 적용, Page 등 렌더러), `convert.docx`, `convert.pptx`, `convert.pdf`, `convert.html`
+  - `render.pdf`(Canvas, Graphics2D, 글꼴, 색, TextLayout), `render.html`(Html, SvgGraphics2D)
+  - `template`(FieldLocator, DocumentValueReader, DocumentFiller), `template.xlsx`(XlsxEditor, CellFormat), `template.docx`·`pptx`·`pdf`(형식별 위치 찾기)
+  - 웹 연동(컨트롤러 등)은 이 모듈에 넣지 않음
+- 공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, OoxmlSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter, PptxConverter, DocxConverter, PdfConverter, FieldLocator, DocumentValueReader, DocumentFiller, OutputOptions, ProvenanceInfo, PdfOcrProvider
+  - 그 밖의 클래스는 패키지 사이에서 쓰기 위해 public이지만 내부 구현: 서비스 코드에서 직접 쓰지 않게 README에 표시
+  - 다른 패키지에서 쓰지 않는 클래스·멤버는 public으로 만들지 말 것 (필요한 것만 public)
+  - 렌더러(Page, DocxLayout, SlideRenderer 등)를 공개 변환기 밖에서 부르는 경로를 만들지 말 것 (보안 검사·제한 우회 방지)
 - 주석·로그·예외 메시지는 한국어
 - 좌표 단위는 pt, 쪽 좌표는 왼쪽 위 기준 (Canvas가 PDF 좌표로 변환)
 - 처리 순서: 채우기 → 눈금선 → 테두리 → 글자 → 그림/도형/차트 → 머리글/바닥글 (Page.render)

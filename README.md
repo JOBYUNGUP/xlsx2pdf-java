@@ -15,40 +15,69 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 
 ## 1. 구성
 
-패키지는 `com.example.export`입니다. 프로젝트에 맞게 바꿔서 사용하세요.
+최상위 패키지는 `com.samsung.docgen`이고, 아래처럼 하위 패키지로 나뉩니다.
 
-| 파일 | 공개 | 역할 |
-|---|---|---|
-| `XlsxToPdfConverter` | ○ | 변환 진입점 (스레드 안전, Spring 싱글톤 빈) |
-| `ConversionOptions` | ○ | 설정 (글꼴 폴더, 제한값 등) |
-| `ConversionReport` | ○ | 결과 (쪽 수, 제거한 외부 링크, 경고) |
-| `XlsxSanitizer` | ○ | 업로드 파일 보안 검사·정리 |
-| `XlsxSecurityException` | ○ | 보안 검사 불통과 예외 (`IOException` 하위) |
-| `ConversionLimitException` | ○ | 쪽·셀·시간 제한 초과 예외 (`XlsxSecurityException` 하위) |
-| `XlsxEditor` | ○ | xlsx 열기·편집(값·수식·그림·서식·병합) 후 xlsx/PDF로 저장 (5.3 참고) |
-| `CellFormat` | ○ | `XlsxEditor`에 적용할 셀 서식 |
-| `XlsxToHtmlConverter` | ○ | xlsx → HTML (Excel 화면 모양, 셀 서식은 CSS 클래스) (5.4 참고) |
-| `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
-| `PptxConverter` | ○ | PowerPoint(pptx) → PDF·HTML (슬라이드 하나 = PDF 한 쪽 / HTML의 SVG 하나) (5.5 참고) |
-| `DocxConverter` | ○ | Word(docx) → PDF·HTML (Word 쪽 나누기 그대로, HTML은 쪽마다 SVG 하나) (5.6 참고) |
-| `PdfConverter` | ○ | PDF → HTML (쪽 그림 + 투명 글자 층, 위치 표시) (5.7 참고) |
-| `FieldLocator` | ○ | 문서 안 위치(셀·표 칸·문단·도형·PDF 영역·양식 필드)를 나타내는 문자열 값 (5.7 참고) |
-| `DocumentValueReader` | ○ | 입력 파일의 좌표에서 값 꺼내기, 생성 이력 읽기 (5.7 참고) |
-| `DocumentFiller` | ○ | 양식 파일의 좌표에 값 넣어 산출물 만들기 (5.7 참고) |
-| `OutputOptions`, `ProvenanceInfo` | ○ | 산출물 보호(편집 보호·PDF 인쇄 금지)와 생성 이력 |
-| `PdfOcrProvider` | ○ | 스캔 PDF 글자 인식 연결 지점 (OCR 자체는 미포함) |
-| `PdfSanitizer`, `PdfFields`, `PdfFontMapper`, `PdfOutput`, `OfficeOutput`, `FieldValues`, `DocxFields`, `PptxFields` | | PDF 검사·읽기·쓰기, 보호·이력 적용, 형식별 위치 찾기 |
-| `DocxReader`, `DocxModel`, `DocxStyles`, `DocxProps`, `DocxNumbering`, `DocxXml` | | docx 읽기 (스타일 상속, 번호 매기기, 표·글상자·그림·도형·각주·미주·머리글/바닥글) |
-| `DocxLayout`, `DocxPaint` | | Word 규칙으로 줄·쪽 배치 (줄 높이, 간격, 표 행 나눔, 떠 있는 개체 배치, 구역·단) 후 그리기 |
-| `SlideRenderer`, `SlideText`, `SlideTable`, `SlidePaint`, `SlideDiagram` | | 슬라이드 그리기 (POI 그리기 + PowerPoint 글자 배치·색·그라데이션·표·SmartArt 보정) |
-| `VectorGraphics2D`, `PdfGraphics2D`, `SvgGraphics2D`, `GraphicsCanvas` | | Graphics2D → PDF/SVG 벡터 출력, 슬라이드 안 차트 |
-| `HtmlSheetWriter`, `HtmlXlsxBuilder`, `HtmlDom`, `HtmlCss`, `HtmlCellText`, `HtmlTables`, `Html` | | HTML 출력, HTML 해석·엑셀 생성 |
-| `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
-| `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
-| `CellValues`, `TextLayout`, `TextStyle` | | 값 표시 형식, 줄바꿈, 글자 서식 |
-| `Drawings`, `Shapes`, `ChartPainter`, `VectorImages`, `Dml` | | 그림, 도형, 차트, EMF/WMF |
-| `HeaderFooter` | | 머리글/바닥글 |
-| `FontRegistry`, `DocFonts`, `Colors`, `Canvas`, `Context`, `CellLook` | | 글꼴, 색, PDF 그리기 |
+```
+com.samsung.docgen
+ ├─ core        공통 옵션·결과, 예외, 산출물 보호·생성 이력
+ ├─ security    업로드 검사 (OoxmlSanitizer: xlsx·docx·pptx, PdfSanitizer: PDF)
+ ├─ convert     형식별 변환
+ │   ├─ xlsx    xlsx → PDF 렌더러, 변환 공통 실행기(XlsxToPdfConverter)
+ │   ├─ docx    docx → PDF·HTML
+ │   ├─ pptx    pptx → PDF·HTML
+ │   ├─ pdf     PDF → HTML
+ │   └─ html    xlsx ↔ HTML
+ ├─ render      형식과 무관한 출력 도구
+ │   ├─ pdf     Canvas, Graphics2D(PDF), 글꼴, 색, 셀 글자 배치
+ │   └─ html    HTML 공통 도구, SVG Graphics2D
+ └─ template    값 추출·양식 채우기 (위치 FieldLocator)
+     ├─ xlsx    XlsxEditor, CellFormat
+     ├─ docx
+     ├─ pptx
+     └─ pdf
+```
+
+"공개 API" 열에 ○ 표시한 클래스만 서비스 코드에서 직접 사용하세요. 나머지는 패키지가 나뉘면서 `public`이 되었지만 내부 구현입니다. 직접 호출하면 보안 검사(`OoxmlSanitizer`·`PdfSanitizer`)와 쪽 수·셀 수·시간 제한을 거치지 않으므로 사용하지 마세요. 이후 버전에서 예고 없이 바뀔 수 있습니다.
+
+| 패키지 | 클래스 | 공개 API | 역할 |
+|---|---|---|---|
+| `core` | `ConversionOptions` | ○ | 설정 (글꼴 폴더, 제한값 등) |
+| `core` | `ConversionReport` | ○ | 결과 (쪽 수, 제거한 외부 링크, 경고) |
+| `core` | `XlsxSecurityException` | ○ | 보안 검사 불통과 예외 (`IOException` 하위) |
+| `core` | `ConversionLimitException` | ○ | 쪽·셀·시간 제한 초과 예외 (`XlsxSecurityException` 하위) |
+| `core` | `OutputOptions`, `ProvenanceInfo` | ○ | 산출물 보호(편집 보호·PDF 인쇄 금지)와 생성 이력 |
+| `core` | `OfficeOutput`, `PdfOutput` | | 산출물에 보호·이력 적용 |
+| `security` | `OoxmlSanitizer` | ○ | 업로드 파일(xlsx·docx·pptx) 보안 검사·정리 |
+| `security` | `PdfSanitizer` | | PDF 보안 검사 |
+| `convert.xlsx` | `XlsxToPdfConverter` | ○ | 변환 진입점 (스레드 안전, Spring 싱글톤 빈) |
+| `convert.xlsx` | `Page`, `PrintLayout`, `SheetModel` | | 쪽 나누기, 셀 배치, 셀 그리기 |
+| `convert.xlsx` | `Styles`, `TableStyles`, `CondFormats`, `Icons` | | 셀 서식, 표 스타일, 조건부 서식, 아이콘 |
+| `convert.xlsx` | `CellValues`, `NumFmt`, `TextStyle`, `ExcelLineMetrics` | | 값 표시 형식, 글자 서식, 줄 간격 |
+| `convert.xlsx` | `Drawings`, `Shapes`, `ChartPainter`, `Dml` | | 그림, 도형, 차트 |
+| `convert.xlsx` | `HeaderFooter`, `Context`, `CellLook` | | 머리글/바닥글, 변환 1건 공유 객체, 셀 최종 서식 |
+| `convert.docx` | `DocxConverter` | ○ | Word(docx) → PDF·HTML (Word 쪽 나누기 그대로, HTML은 쪽마다 SVG 하나) (5.6 참고) |
+| `convert.docx` | `DocxReader`, `DocxModel`, `DocxStyles`, `DocxProps`, `DocxNumbering`, `DocxXml` | | docx 읽기 (스타일 상속, 번호 매기기, 표·글상자·그림·도형·각주·미주·머리글/바닥글) |
+| `convert.docx` | `DocxLayout`, `DocxPaint` | | Word 규칙으로 줄·쪽 배치 (줄 높이, 간격, 표 행 나눔, 떠 있는 개체 배치, 구역·단) 후 그리기 |
+| `convert.pptx` | `PptxConverter` | ○ | PowerPoint(pptx) → PDF·HTML (슬라이드 하나 = PDF 한 쪽 / HTML의 SVG 하나) (5.5 참고) |
+| `convert.pptx` | `SlideRenderer`, `SlideText`, `SlideTable`, `SlidePaint`, `SlideDiagram` | | 슬라이드 그리기 (POI 그리기 + PowerPoint 글자 배치·색·그라데이션·표·SmartArt 보정) |
+| `convert.pdf` | `PdfConverter` | ○ | PDF → HTML (쪽 그림 + 투명 글자 층, 위치 표시) (5.7 참고) |
+| `convert.pdf` | `PdfOcrProvider` | ○ | 스캔 PDF 글자 인식 연결 지점 (OCR 자체는 미포함) |
+| `convert.pdf` | `PdfFontMapper` | | PDF에 넣어지지 않은 글꼴을 설정 폴더 글꼴로 대체 |
+| `convert.html` | `XlsxToHtmlConverter` | ○ | xlsx → HTML (Excel 화면 모양, 셀 서식은 CSS 클래스) (5.4 참고) |
+| `convert.html` | `HtmlToXlsxConverter` | ○ | HTML → xlsx (이 모듈이 만든 HTML은 원래 엑셀로 복원, 일반 HTML 표도 변환) (5.4 참고) |
+| `convert.html` | `HtmlSheetWriter`, `HtmlXlsxBuilder`, `HtmlDom`, `HtmlCss`, `HtmlCellText`, `HtmlTables` | | HTML 출력, HTML 해석·엑셀 생성 |
+| `render.pdf` | `Canvas`, `GraphicsCanvas`, `VectorGraphics2D`, `PdfGraphics2D` | | PDF 그리기, Graphics2D → PDF 벡터 출력 |
+| `render.pdf` | `FontRegistry`, `DocFonts`, `Colors`, `TextLayout`, `VectorImages` | | 글꼴, 색, 셀 글자 줄바꿈, EMF/WMF |
+| `render.html` | `Html`, `SvgGraphics2D` | | HTML 공통 도구, Graphics2D → SVG |
+| `template` | `FieldLocator` | ○ | 문서 안 위치(셀·표 칸·문단·도형·PDF 영역·양식 필드)를 나타내는 문자열 값 (5.7 참고) |
+| `template` | `DocumentValueReader` | ○ | 입력 파일의 좌표에서 값 꺼내기, 생성 이력 읽기 (5.7 참고) |
+| `template` | `DocumentFiller` | ○ | 양식 파일의 좌표에 값 넣어 산출물 만들기 (5.7 참고) |
+| `template` | `FieldValues` | | 추출 값 ↔ 문자열 규칙 |
+| `template.xlsx` | `XlsxEditor` | ○ | xlsx 열기·편집(값·수식·그림·서식·병합) 후 xlsx/PDF로 저장 (5.3 참고) |
+| `template.xlsx` | `CellFormat` | ○ | `XlsxEditor`에 적용할 셀 서식 |
+| `template.docx`, `template.pptx`, `template.pdf` | `DocxFields`, `PptxFields`, `PdfFields` | | 형식별 위치 찾기·값 읽기·채우기 |
+
+컨트롤러 같은 웹 연동 코드는 이 모듈에 넣지 말고 서비스 쪽 패키지에 두세요. 그래야 다른 시스템에서도 이 모듈을 그대로 쓸 수 있습니다.
 
 ### 처리 흐름
 
@@ -56,7 +85,7 @@ Excel의 "전체 통합 문서 인쇄"처럼 숨기지 않은 모든 시트를 �
 업로드 스트림
   │ ① 크기 제한을 두고 임시 폴더에 저장
   ▼
-XlsxSanitizer ─ ② ZIP 구조·형식·매크로·외부 연결·XXE·위험 함수 검사 → 문제 있으면 거부
+OoxmlSanitizer ─ ② ZIP 구조·형식·매크로·외부 연결·XXE·위험 함수 검사 → 문제 있으면 거부
   │            ③ 외부 주소 링크는 무력화 → 정리된 파일 생성
   ▼
 Apache POI ─ ④ 읽기 전용으로 열기
@@ -127,7 +156,7 @@ POI는 시트 XML 전체를 메모리에 올립니다. 동시 변환 2건 기준
 ## 4. Spring 설정
 
 ```xml
-<bean id="xlsxConversionOptions" class="com.example.export.ConversionOptions">
+<bean id="xlsxConversionOptions" class="com.samsung.docgen.core.ConversionOptions">
     <property name="fontDirectories">
         <list><value>C:/Windows/Fonts</value></list>
     </property>
@@ -137,12 +166,12 @@ POI는 시트 XML 전체를 메모리에 올립니다. 동시 변환 2건 기준
     <property name="maxPages" value="500"/>                  <!-- 최대 쪽 수 -->
 </bean>
 
-<bean id="xlsxToPdfConverter" class="com.example.export.XlsxToPdfConverter">
+<bean id="xlsxToPdfConverter" class="com.samsung.docgen.convert.xlsx.XlsxToPdfConverter">
     <constructor-arg ref="xlsxConversionOptions"/>
 </bean>
 ```
 
-기본값을 그대로 쓸 때는 `<bean id="xlsxToPdfConverter" class="com.example.export.XlsxToPdfConverter"/>`만으로 충분합니다.
+기본값을 그대로 쓸 때는 `<bean id="xlsxToPdfConverter" class="com.samsung.docgen.convert.xlsx.XlsxToPdfConverter"/>`만으로 충분합니다.
 변환기를 만들 때 글꼴 폴더를 한 번 검색하며, 기본 글꼴을 찾지 못하면 `IllegalStateException`이 발생해 애플리케이션 시작 시점에 알 수 있습니다.
 
 ### 4.1 설정 항목
@@ -190,7 +219,7 @@ POI는 시트 XML 전체를 메모리에 올립니다. 동시 변환 2건 기준
 업로드 크기 제한을 바꾸려면 검사기를 직접 만들어 설정합니다.
 
 ```xml
-<bean id="xlsxSanitizer" class="com.example.export.XlsxSanitizer">
+<bean id="xlsxSanitizer" class="com.samsung.docgen.security.OoxmlSanitizer">
     <constructor-arg value="20971520"/>   <!-- 업로드 파일 최대 20MB -->
     <constructor-arg value="3000"/>       <!-- ZIP 내부 항목 최대 수 -->
     <constructor-arg value="52428800"/>   <!-- 항목 1개 압축 해제 최대 50MB -->
@@ -271,7 +300,7 @@ try (XlsxEditor ed = XlsxEditor.open(new File("견적서_양식.xlsx"))) {   // 
 
 | 구분 | 메서드 |
 |---|---|
-| 열기 | `XlsxEditor.open(File/InputStream[, XlsxSanitizer])`, `XlsxEditor.create()` (빈 통합 문서) |
+| 열기 | `XlsxEditor.open(File/InputStream[, OoxmlSanitizer])`, `XlsxEditor.create()` (빈 통합 문서) |
 | 시트 | `selectSheet(이름/번호)`, `addSheet`, `getSheetNames`, `getCurrentSheetName` |
 | 값 | `setText`, `setNumber`, `setBoolean`, `setDate`(Date·LocalDate·LocalDateTime), `setValue`(형식 자동), `setFormula`, `setHyperlink`, `clear`, `getText`(표시되는 문자열) |
 | 그림 | `addImage(셀, 그림[, 너비pt, 높이pt])`, `addImageInRange(범위, 그림, 비율유지)` — PNG·JPEG·GIF |
@@ -294,7 +323,7 @@ try (XlsxEditor ed = XlsxEditor.open(new File("견적서_양식.xlsx"))) {   // 
 - **지정한 항목만 바뀝니다.** 예를 들어 `new CellFormat().bold(true)`를 적용하면 굵게만 바뀌고 양식의 테두리·글꼴·표시 형식은 유지됩니다. 같은 서식은 재사용되어 서식 수가 불어나지 않습니다.
 - 주소는 Excel 형식(`B3`, `A1:D5`)이고 현재 선택된 시트에 적용됩니다. 한 번에 다룰 수 있는 범위는 10만 셀까지입니다.
 - 병합하면 Excel처럼 왼쪽 위 셀 값만 남습니다. 이미 병합된 영역과 겹치면 거부합니다.
-- 보안: 열 때 `XlsxSanitizer` 검사를 거치고, 외부 접근 함수(WEBSERVICE 등)·다른 통합 문서 참조 수식·http/https/mailto 외의 링크는 넣을 수 없습니다. 그림은 10MB, 4천만 화소, 통합 문서당 500개까지입니다.
+- 보안: 열 때 `OoxmlSanitizer` 검사를 거치고, 외부 접근 함수(WEBSERVICE 등)·다른 통합 문서 참조 수식·http/https/mailto 외의 링크는 넣을 수 없습니다. 그림은 10MB, 4천만 화소, 통합 문서당 500개까지입니다.
 - 잘못된 입력은 한국어 메시지의 `IllegalArgumentException`을 던집니다(사용자에게 보여 줘도 됨).
 - 저장할 때 수식을 계산해 결과를 함께 저장하고, Excel에서 열 때 다시 계산하도록 표시합니다. 계산하지 못한 수식은 `getWarnings()`에 남습니다.
 - 파일 전체를 메모리에 올리며 스레드 안전하지 않습니다. 요청마다 열고 `close` 하세요.
@@ -323,7 +352,7 @@ toXlsx.convert(new File("견적서.html"), new File("견적서2.xlsx")); // HTML
 - 문자 인코딩: BOM → `meta charset` → UTF-8 순서로 판단하고, UTF-8이 아니면 MS949(EUC-KR)로 읽습니다.
 - 외부 파일·네트워크는 읽지 않습니다 (외부 스타일시트·외부 그림 주소는 무시하고 경고). `javascript:`·`file:` 링크는 넣지 않습니다.
 - 위험한 함수(`WEBSERVICE` 등)나 외부 참조가 든 수식은 값만 가져옵니다. 인쇄 설정 XML은 DOCTYPE을 거부하고 스키마 검사를 통과한 것만 씁니다.
-- 만든 xlsx도 `XlsxSanitizer` 검사를 통과해야 내보냅니다. HTML 크기(`htmlMaxBytes`)·요소 수·중첩 깊이(512단계)·셀 수·시간 제한을 넘으면 `ConversionLimitException`/`XlsxSecurityException`.
+- 만든 xlsx도 `OoxmlSanitizer` 검사를 통과해야 내보냅니다. HTML 크기(`htmlMaxBytes`)·요소 수·중첩 깊이(512단계)·셀 수·시간 제한을 넘으면 `ConversionLimitException`/`XlsxSecurityException`.
 
 **왕복(xlsx → HTML → xlsx)에서 돌아오지 않는 것**: 숨긴 행·열의 내용, 숨긴 시트, 조건부 서식 규칙(그 시점의 색만 고정 서식으로)·데이터 막대·아이콘, 차트·도형(그림으로 바뀜), 메모, 데이터 유효성, 정의된 이름(인쇄 영역·제목 제외).
 
@@ -337,7 +366,7 @@ ppt.toHtml(new File("발표.pptx"), new File("발표.html"));                   
 ppt.toPdf(inputStream, outputStream);                                           // 스트림도 가능 (스트림은 호출한 쪽에서 닫음)
 ```
 
-- xlsx와 같은 보안 검사(`XlsxSanitizer`, pptx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
+- xlsx와 같은 보안 검사(`OoxmlSanitizer`, pptx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
 - 숨긴 슬라이드, 발표자 메모, 애니메이션·전환 효과는 출력하지 않습니다 (숨긴 슬라이드 수는 경고에 기록).
 - 글자는 선택·검색 가능한 글자로, 도형·선·그라데이션·무늬 채우기는 벡터로 출력합니다. JPEG 그림은 다시 압축하지 않고, 같은 그림은 한 번만 넣습니다.
 - PowerPoint "PDF로 저장" 결과와 비교해 맞춘 규칙: 줄 높이·기준선, 첫 문단 앞 간격, 한글 줄바꿈(닫는 문장 부호 앞 금지), 번호 매기기·글머리 기호(Wingdings 포함), 양쪽 맞춤, 세로 쓰기, 색 변환(tint/shade는 선형 RGB), 그라데이션(선형 RGB 곡선 보간, 경로형), 무늬 채우기, 표 스타일(머리글·줄무늬·테두리), 그림 자르기·밝기·대비·회색조·투명도, 그림 도형 채우기.
@@ -356,7 +385,7 @@ word.toHtml(new File("보고서.docx"), new File("보고서.html"));            
 word.toPdf(inputStream, outputStream);                                          // 스트림도 가능 (스트림은 호출한 쪽에서 닫음)
 ```
 
-- xlsx와 같은 보안 검사(`XlsxSanitizer`, docx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
+- xlsx와 같은 보안 검사(`OoxmlSanitizer`, docx 규칙)를 먼저 거칩니다. 실패하면 대상 파일을 만들지 않습니다.
 - Word처럼 직접 줄을 나누고 쪽을 나눕니다(외부 프로그램 없음). Word "PDF로 저장" 결과와 비교해 맞춘 규칙:
   - 글자: 글꼴별 줄 높이(맑은 고딕 등 한글 글꼴은 글꼴 높이 × 1.3), 한글 옆 공백 폭(글자 크기의 절반), 커닝, 밑줄·취소선 위치와 두께(글꼴 값), 위·아래 첨자, 형광펜, 문자 간격
   - 문단: 줄 간격(배수·최소·고정·문서 격자), 앞·뒤 간격(쪽 맨 위·구역 시작·쪽 나누기 뒤 규칙), 들여쓰기, 양쪽·균등 맞춤, 탭(채움 문자 포함), 테두리·음영, 다음 문단과 함께·줄 함께·외톨이 줄 방지, 번호 매기기·글머리 기호(Wingdings 글꼴 그대로)
@@ -488,7 +517,7 @@ ProvenanceInfo p = reader.readProvenance(new File("산출물.pdf"));       // �
 
 ## 7. 보안
 
-### 7.1 변환 전 검사 (`XlsxSanitizer`)
+### 7.1 변환 전 검사 (`OoxmlSanitizer`)
 
 **거부하는 파일** (`XlsxSecurityException`)
 
@@ -585,7 +614,7 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 
 - 결과 PDF는 `target\sample-output`에, 자동 생성 샘플은 `target\sample-output\generated`에, HTML 확인 결과는 `target\sample-output\html`에 저장됩니다.
 - 파일마다 `[통과]`/`[실패]`와 쪽 수·처리 시간·제거 항목·경고를 출력하고, 하나라도 기대와 다르면 종료 코드 1을 반환합니다.
-- 실행기(`src/test/java/com/example/export/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
+- 실행기(`src/test/java/com/samsung/docgen/SampleRunner.java`)는 테스트 라이브러리 없이 `main`으로 실행되며 배포 jar에는 포함되지 않습니다.
 - 변환 결과를 같은 xlsx의 Excel "PDF로 저장" 결과와 나란히 비교하세요. 고객 자료가 담긴 샘플은 커밋하지 마세요.
 - PowerPoint 비교용(개발 PC에 PowerPoint 필요): `make-pptx-sample.ps1`이 기능 종합 샘플 `samples\slides.pptx`를 만들고, `pptx-pdf.ps1 입력.pptx 출력.pdf`가 PowerPoint "PDF로 저장" 결과를 만듭니다.
 - Word 비교용(개발 PC에 Word 필요): `make-docx-sample.ps1`(글자·목록·표·그림·구역)과 `make-docx-sample2.ps1`(긴 표·미주·2단·홀짝 머리글·쪽 번호 다시 시작·도형)이 `samples\document.docx`, `samples\document2.docx`를 만들고, `docx-pdf.ps1 입력.docx 출력.pdf`가 Word "PDF로 저장" 결과를 만듭니다.

@@ -3,4 +3,4 @@
 cd "$(dirname "$0")"
 CP_FILE=target/test-classpath.txt
 [ -f "$CP_FILE" ] || mvn -q dependency:build-classpath -Dmdep.outputFile=$CP_FILE -Dmdep.includeScope=test
-java -Dfile.encoding=UTF-8 -cp "target/classes;target/test-classes;$(cat $CP_FILE)" com.example.export.${TOOL:-HtmlTool} "$@"
+java -Dfile.encoding=UTF-8 -cp "target/classes;target/test-classes;$(cat $CP_FILE)" com.samsung.docgen.${TOOL:-HtmlTool} "$@"

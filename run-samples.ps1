@@ -13,5 +13,5 @@ mvn -q dependency:build-classpath "-Dmdep.outputFile=$cpFile" "-Dmdep.includeSco
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $deps = (Get-Content $cpFile -Raw).Trim()
 
-java -Xmx1g -cp "target\classes;target\test-classes;$deps" com.example.export.SampleRunner $Samples target\sample-output
+java -Xmx1g -cp "target\classes;target\test-classes;$deps" com.samsung.docgen.SampleRunner $Samples target\sample-output
 exit $LASTEXITCODE
