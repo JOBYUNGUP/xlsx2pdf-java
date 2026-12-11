@@ -1,0 +1,15 @@
+<%-- 공통 머리 부분: 포함하는 JSP에서 c 태그 선언, pageTitle 변수 지정 --%>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><c:out value="${pageTitle}"/> - ERMS 문서 변환 기능 시험</title>
+    <link rel="stylesheet" href="<c:url value='/resources/css/docgen.css'/>">
+</head>
+<body>
+<header class="top">
+    <a class="brand" href="<c:url value='/docgen'/>">ERMS 문서 변환 기능 시험</a>
+    <span class="note">개발용 · xlsx2pdf 공개 API 시험</span>
+</header>
+<main class="content">

@@ -4,7 +4,9 @@ target/
 # IDE
 .idea/
 *.iml
-.vscode/
+.vscode/*
+!.vscode/tasks.json
+!.vscode/launch.json
 .classpath
 .project
 .settings/

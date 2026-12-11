@@ -1,0 +1,7 @@
+<%-- 공통 아래 부분 --%>
+</main>
+<footer class="bottom">
+    업로드 파일은 보안 검사(OoxmlSanitizer·PdfSanitizer)를 거치며 최대 20MB입니다. 결과는 세션에 마지막 1건만 보관합니다.
+</footer>
+</body>
+</html>

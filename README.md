@@ -619,6 +619,17 @@ Linux, OpenJDK, POI 4.1.2, PDFBox 2.0.19(API 호환 확인용)에서 Java 8 대�
 - PowerPoint 비교용(개발 PC에 PowerPoint 필요): `make-pptx-sample.ps1`이 기능 종합 샘플 `samples\slides.pptx`를 만들고, `pptx-pdf.ps1 입력.pptx 출력.pdf`가 PowerPoint "PDF로 저장" 결과를 만듭니다.
 - Word 비교용(개발 PC에 Word 필요): `make-docx-sample.ps1`(글자·목록·표·그림·구역)과 `make-docx-sample2.ps1`(긴 표·미주·2단·홀짝 머리글·쪽 번호 다시 시작·도형)이 `samples\document.docx`, `samples\document2.docx`를 만들고, `docx-pdf.ps1 입력.docx 출력.pdf`가 Word "PDF로 저장" 결과를 만듭니다.
 
+### 8.2 기능 시험 웹앱 (`erms-web`)
+
+브라우저에서 변환·위치 확인·값 추출·양식 채우기·생성 이력을 시험하는 Spring 4.2.5 MVC 웹앱입니다 (개발용, 배포 대상 아님).
+라이브러리 jar에는 포함되지 않으며, 운영 서비스에서 Spring 설정·컨트롤러를 만들 때 참고할 수 있습니다.
+
+```powershell
+.\tomcat.ps1 stop; .\web-build.ps1; .\tomcat.ps1 run    # http://localhost:8080/erms/
+```
+
+Tomcat 9 설치·VS Code 작업·화면 목록은 [erms-web/README.md](erms-web/README.md)를 참고하세요.
+
 ---
 
 ## 9. 유의사항

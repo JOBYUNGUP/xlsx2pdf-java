@@ -1,0 +1,71 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <!--
+    xlsx2pdf 기능 시험 웹앱 (개발용, 배포 대상 아님)
+    - 운영 서비스와 같은 Spring 4.2.5 MVC + JSP(JSTL) 구성
+    - 라이브러리는 먼저 설치해야 함: 상위 폴더에서 mvn install (web-build.ps1이 함께 실행)
+    - 실행: Tomcat 9 (javax.servlet), conf/Catalina/localhost/erms.xml 이 target/erms-web 을 가리킴
+  -->
+  <groupId>com.samsung</groupId>
+  <artifactId>erms-web</artifactId>
+  <version>1.0</version>
+  <packaging>war</packaging>
+
+  <properties>
+    <maven.compiler.source>1.8</maven.compiler.source>
+    <maven.compiler.target>1.8</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <spring.version>4.2.5.RELEASE</spring.version>
+  </properties>
+
+  <dependencies>
+    <!-- 시험 대상 라이브러리 -->
+    <dependency>
+      <groupId>com.samsung</groupId>
+      <artifactId>xlsx2pdf</artifactId>
+      <version>2.0</version>
+    </dependency>
+    <!-- Spring MVC (Apache License 2.0, 운영 서비스와 같은 버전) -->
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-webmvc</artifactId>
+      <version>${spring.version}</version>
+      <exclusions>
+        <!-- 퍼블릭 도메인(Apache 2.0 아님): AOP 프록시를 쓰지 않으므로 제외 -->
+        <exclusion>
+          <groupId>aopalliance</groupId>
+          <artifactId>aopalliance</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- JSTL (Apache Standard Taglib, Apache License 2.0) -->
+    <dependency>
+      <groupId>org.apache.taglibs</groupId>
+      <artifactId>taglibs-standard-impl</artifactId>
+      <version>1.2.5</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.taglibs</groupId>
+      <artifactId>taglibs-standard-spec</artifactId>
+      <version>1.2.5</version>
+    </dependency>
+    <!-- Servlet API: Tomcat 9가 제공 (WAR에 넣지 않음) -->
+    <dependency>
+      <groupId>org.apache.tomcat</groupId>
+      <artifactId>tomcat-servlet-api</artifactId>
+      <version>9.0.125</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <finalName>erms-web</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-war-plugin</artifactId>
+        <version>3.4.0</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,0 +1,80 @@
+{
+    // xlsx2pdf 라이브러리 + 기능 시험 웹앱(erms-web) 빌드, Tomcat 실행
+    // 터미널 > 작업 실행 (Ctrl+Shift+B = 웹앱 빌드)
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "웹앱 빌드",
+            "detail": "라이브러리 mvn install + erms-web package (Tomcat 실행 중이면 먼저 중지)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\web-build.ps1"],
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Tomcat 실행",
+            "detail": "http://localhost:8080/erms/ (터미널에서 실행, 휴지통 아이콘이나 'Tomcat 중지'로 종료)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tomcat.ps1", "run"],
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "tomcat",
+                "pattern": { "regexp": "^__never__$" },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "Using CATALINA_BASE",
+                    "endsPattern": "org\\.apache\\.catalina\\.startup\\.Catalina\\.start"
+                }
+            }
+        },
+        {
+            "label": "Tomcat 디버그 실행",
+            "detail": "Tomcat 실행 + 디버그 포트 localhost:8000",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tomcat.ps1", "debug"],
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "tomcat",
+                "pattern": { "regexp": "^__never__$" },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "Using CATALINA_BASE",
+                    "endsPattern": "org\\.apache\\.catalina\\.startup\\.Catalina\\.start"
+                }
+            }
+        },
+        {
+            "label": "Tomcat 중지",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tomcat.ps1", "stop"],
+            "problemMatcher": []
+        },
+        {
+            "label": "빌드 후 Tomcat 실행",
+            "detail": "중지 → 빌드 → 실행",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Tomcat 중지", "웹앱 빌드", "Tomcat 실행"],
+            "problemMatcher": []
+        },
+        {
+            "label": "빌드 후 Tomcat 디버그 실행",
+            "detail": "중지 → 빌드 → 디버그 실행 (launch.json 'Tomcat 디버그'가 사용)",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Tomcat 중지", "웹앱 빌드", "Tomcat 디버그 실행"],
+            "problemMatcher": []
+        },
+        {
+            "label": "샘플 변환 확인",
+            "detail": "run-samples.ps1 (라이브러리 샘플 변환·보안 거부 확인)",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\run-samples.ps1"],
+            "group": "test",
+            "problemMatcher": []
+        }
+    ]
+}

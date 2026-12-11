@@ -33,7 +33,12 @@
   - `convert.xlsx`(XlsxToPdfConverter = 변환 공통 실행기·제한 적용, Page 등 렌더러), `convert.docx`, `convert.pptx`, `convert.pdf`, `convert.html`
   - `render.pdf`(Canvas, Graphics2D, 글꼴, 색, TextLayout), `render.html`(Html, SvgGraphics2D)
   - `template`(FieldLocator, DocumentValueReader, DocumentFiller), `template.xlsx`(XlsxEditor, CellFormat), `template.docx`·`pptx`·`pdf`(형식별 위치 찾기)
-  - 웹 연동(컨트롤러 등)은 이 모듈에 넣지 않음
+  - 웹 연동(컨트롤러 등)은 라이브러리(`src/`)에 넣지 않음
+- 기능 시험 웹앱 `erms-web/` (패키지 `com.samsung.erms.web`, 별도 Maven 프로젝트 war, 배포 대상 아님, erms-web/README.md)
+  - 라이브러리 공개 API만 사용 (내부 클래스 호출 금지)
+  - 의존성은 Spring 4.2.5 MVC, JSTL(Apache taglibs) 1.2.5만, servlet-api는 provided. aopalliance(퍼블릭 도메인)는 제외해 둠
+  - JSP: `/WEB-INF/views` 아래, `c:out` 이스케이프, `c:url`, 스크립트릿 없음, 자바스크립트는 `resources/js`
+  - 사용자 오류(보안 검사 거부·제한 초과·입력 오류)는 400 + 메시지, 그 밖의 오류는 로그에만 남기고 일반 안내
 - 공개 API: XlsxToPdfConverter, ConversionOptions, ConversionReport, OoxmlSanitizer, XlsxSecurityException, ConversionLimitException, XlsxEditor, CellFormat, XlsxToHtmlConverter, HtmlToXlsxConverter, PptxConverter, DocxConverter, PdfConverter, FieldLocator, DocumentValueReader, DocumentFiller, OutputOptions, ProvenanceInfo, PdfOcrProvider
   - 그 밖의 클래스는 패키지 사이에서 쓰기 위해 public이지만 내부 구현: 서비스 코드에서 직접 쓰지 않게 README에 표시
   - 다른 패키지에서 쓰지 않는 클래스·멤버는 public으로 만들지 말 것 (필요한 것만 public)
@@ -52,6 +57,9 @@
 - 빌드: `mvn -q compile` (JDK 8)
 - 샘플 변환: `.\run-samples.ps1` (자동 생성 샘플 + `samples\`, `samples\security\` → `target\sample-output`, 실패 시 종료 코드 1)
   - 실행기는 `src/test/java/.../SampleRunner.java` (테스트 라이브러리 없이 main으로 실행, 배포 jar에 미포함)
+- 시험 웹앱: `.\tomcat.ps1 stop` → `.\web-build.ps1` → `.\tomcat.ps1 run|debug` (http://localhost:8080/erms/, Tomcat 9.0.125: `..\tomcat` 또는 `CATALINA_HOME`)
+  - VS Code: `.vscode/tasks.json`(빌드·실행·중지), `launch.json`(디버그 포트 8000 연결)은 git 포함, `settings.json`(JDK 경로)은 PC별이라 제외
+  - 라이브러리 공개 API를 바꾸면 erms-web도 빌드해 화면에서 확인
 - 변경 후에는 샘플 xlsx로 변환해 PDF를 직접 확인하고, Excel "PDF로 저장" 결과와 비교
 - HTML 변환 변경 후에는 왕복(xlsx → HTML → xlsx)으로 값·형식·쪽이 원본과 같은지 확인 (run-samples.ps1의 HTML 확인)
   - HTML 해석은 직접 만든 HtmlDom/HtmlCss (jsoup 등 추가 금지), 외부 주소(그림·스타일시트)는 읽지 않음

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans
+                           http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <!-- xlsx2pdf 설정 (README 4장과 같은 방식). 변환기는 만들 때 글꼴 폴더를 한 번 검색함 -->
+    <bean id="xlsxConversionOptions" class="com.samsung.docgen.core.ConversionOptions">
+        <property name="fontDirectories">
+            <list><value>C:/Windows/Fonts</value></list>
+        </property>
+        <property name="defaultFontFamily" value="맑은 고딕"/>
+        <property name="maxConcurrent" value="2"/>
+        <property name="timeoutSeconds" value="120"/>
+        <property name="maxPages" value="500"/>
+    </bean>
+
+    <!-- 변환 공통 실행기 (보안 검사·제한 적용). 나머지 변환기는 이것을 공유 -->
+    <bean id="xlsxToPdfConverter" class="com.samsung.docgen.convert.xlsx.XlsxToPdfConverter">
+        <constructor-arg ref="xlsxConversionOptions"/>
+    </bean>
+
+    <bean id="xlsxToHtmlConverter" class="com.samsung.docgen.convert.html.XlsxToHtmlConverter">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="htmlToXlsxConverter" class="com.samsung.docgen.convert.html.HtmlToXlsxConverter">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="docxConverter" class="com.samsung.docgen.convert.docx.DocxConverter">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="pptxConverter" class="com.samsung.docgen.convert.pptx.PptxConverter">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="pdfConverter" class="com.samsung.docgen.convert.pdf.PdfConverter">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="documentValueReader" class="com.samsung.docgen.template.DocumentValueReader">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+    <bean id="documentFiller" class="com.samsung.docgen.template.DocumentFiller">
+        <constructor-arg ref="xlsxToPdfConverter"/>
+    </bean>
+</beans>

@@ -1,0 +1,21 @@
+{
+    // 실행 및 디버그 (F5)
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Tomcat 디버그 (빌드·실행 후 연결)",
+            "type": "java",
+            "request": "attach",
+            "hostName": "localhost",
+            "port": 8000,
+            "preLaunchTask": "빌드 후 Tomcat 디버그 실행"
+        },
+        {
+            "name": "Tomcat 디버그 연결 (이미 디버그 실행 중)",
+            "type": "java",
+            "request": "attach",
+            "hostName": "localhost",
+            "port": 8000
+        }
+    ]
+}
